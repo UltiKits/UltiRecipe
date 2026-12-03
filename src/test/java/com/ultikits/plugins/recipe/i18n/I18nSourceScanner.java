@@ -90,7 +90,7 @@ final class I18nSourceScanner {
     static final int FULLWIDTH_LAST = 0xFFEF;
 
     /** Method names whose argument is a catalogue key. */
-    static final Set<String> KEY_METHODS = new HashSet<>(Arrays.asList("i18n", "getLocalizedText"));
+    static final Set<String> KEY_METHODS = new HashSet<>(Arrays.asList("i18n", "getLocalizedText", "key", "serverPlain", "plain", "expected"));
 
     private I18nSourceScanner() {
     }
@@ -541,10 +541,17 @@ final class I18nSourceScanner {
             String name = simpleName(node.getMethodSelect());
             if (name != null && KEY_METHODS.contains(name)) {
                 List<? extends ExpressionTree> args = node.getArguments();
-                if (args.size() == 1 || args.size() == 2) {
-                    ExpressionTree key = args.get(args.size() - 1);
-                    boolean passThrough = key instanceof IdentifierTree
-                            && forwardsWrapperParameter(((IdentifierTree) key).getName().toString());
+                int index = switch (name) {
+                    case "plain" -> 2;
+                    case "serverPlain", "expected" -> 1;
+                    case "key" -> 0;
+                    default -> args.size() == 1 || args.size() == 2 ? args.size() - 1 : -1;
+                };
+                if (index >= 0 && index < args.size()) {
+                    ExpressionTree key = args.get(index);
+                    boolean passThrough = key instanceof IdentifierTree identifier
+                            && (forwardsWrapperParameter(identifier.getName().toString())
+                                || isMessagesHelper(name, identifier.getName().toString()));
                     addSite(SiteKind.CALL, line(node), key, passThrough);
                 } else {
                     out.sites.add(new KeySite(SiteKind.CALL, line(node), null,
@@ -552,6 +559,13 @@ final class I18nSourceScanner {
                 }
             }
             return super.visitMethodInvocation(node, p);
+        }
+
+        private boolean isMessagesHelper(String call, String value) {
+            if (!"path".equals(value) || methods.isEmpty()) return false;
+            String caller = methods.peek().getName().toString();
+            return ("key".equals(call) && ("plain".equals(caller) || "expected".equals(caller)))
+                    || ("plain".equals(call) && "serverPlain".equals(caller));
         }
 
         @Override

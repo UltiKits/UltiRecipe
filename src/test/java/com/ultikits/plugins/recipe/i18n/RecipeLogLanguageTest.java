@@ -1,78 +1,80 @@
 package com.ultikits.plugins.recipe.i18n;
 
-import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
+import com.ultikits.plugins.recipe.RecipeTestLog;
+import com.ultikits.plugins.recipe.UltiRecipe;
+import com.ultikits.plugins.recipe.text.RecipeMessages;
 import com.ultikits.plugins.recipe.config.FrameworkRecipeConfig;
 import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.plugins.recipe.service.RecipeService;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.mockito.ArgumentCaptor;
 
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
 
+import static com.ultikits.ultitools.text.Arg.string;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
-/**
- * Every console line {@code RecipeService} writes for the operator follows the framework's
- * {@code language} setting.
- * <p>
- * The module's {@code i18n} answers from the real shipped {@code zh} catalogue ({@link CatalogueText}),
- * and each test asserts the exact line logged. Before the language sweep these lines were English
- * literals, so each test fails by showing the English line that was actually logged.
- */
+@UltiToolsTest(UltiRecipe.class)
 @DisplayName("RecipeService console lines follow the language setting")
 class RecipeLogLanguageTest {
 
+    @Autowired
     private RecipeService service;
+    @Autowired
     private RecipeConfig config;
-    private PluginLogger logger;
-
-    @TempDir
-    Path tempDir;
+    @Autowired
+    private UltiRecipe module;
+    @Autowired
+    private Messages messages;
+    private RecipeTestLog log;
+    private Path fixture;
 
     @BeforeEach
     void setUp() throws Exception {
-        UltiRecipeTestHelper.setUp();
-        when(UltiRecipeTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
-        logger = UltiRecipeTestHelper.getMockLogger();
-        config = UltiRecipeTestHelper.createDefaultConfig();
-        service = new RecipeService();
-        UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
-        UltiRecipeTestHelper.setField(service, "config", config);
-        UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
+        fixture = FrameworkRecipeConfig.fixtureDirectory();
+        FrameworkRecipeConfig.setFallbackLanguage("zh");
+        log = new RecipeTestLog();
     }
 
     @AfterEach
-    void tearDown() throws Exception {
-        UltiRecipeTestHelper.tearDown();
+    void tearDown() {
+        log.close();
+        service.removeRecipes();
+        config.setRecipes(Map.of());
     }
 
-    /**
-     * The zh catalogue line with its arguments filled in, or a marker naming the missing key, so a
-     * failure shows the line that was actually logged next to what was expected.
-     */
-    private static String zh(String key, Object... args) {
-        String text = CatalogueText.entries("zh").get(key);
-        return text == null ? "<lang/zh.json has no " + key + ">" : String.format(text, args);
+    private String render(String key, Arg... args) {
+        return RecipeMessages.serverPlain(messages, key, args);
     }
 
-    /** Loads a {@code recipes.yml} body through the framework, as a module start does (UltiKits/UltiRecipe#32). */
+    private String skipped(String recipe, String reason, Arg... args) {
+        return render("recipe.log.skipped", string("recipe", recipe),
+                string("reason", render("recipe.reason." + reason, args)));
+    }
+
+    private Arg foundText(String value) {
+        return string("found", render("recipe.found.text", string("value", value)));
+    }
+
+    private Arg found(String kind) {
+        return string("found", render("recipe.found." + kind));
+    }
+
     private void givenRecipesYml(String yml) throws Exception {
-        FrameworkRecipeConfig.write(tempDir, yml);
-        RecipeConfig loaded = FrameworkRecipeConfig.load(tempDir, "zh");
-        when(config.getRecipes()).thenReturn(loaded.getRecipes());
+        // The binder diagnostics depend on full documents with missing keys and non-map values.
+        FrameworkRecipeConfig.write(fixture, yml);
+        config.setRecipes(FrameworkRecipeConfig.load(fixture, "zh", module).getRecipes());
     }
 
     private static String recipe(String name, String material, String amount, String... shapeAndIngredients) {
@@ -90,23 +92,20 @@ class RecipeLogLanguageTest {
             "    ingredients:", "      D: DIAMOND"};
 
     private List<String> warnings() {
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(logger, atLeast(0)).warn(captor.capture());
-        return captor.getAllValues();
+        return log.messages(Level.WARNING);
     }
 
     private List<String> infos() {
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(logger, atLeast(0)).info(captor.capture());
-        return captor.getAllValues();
+        return log.messages(Level.INFO);
     }
 
     @Test
     @DisplayName("no recipes configured")
     void noneConfigured() {
-        when(config.getRecipes()).thenReturn(null);
+        config.setRecipes(null);
         service.initRecipes();
-        assertThat(infos()).containsExactly(zh("recipe.log.none_configured"));
+        assertThat(render("recipe.log.none_configured")).isEqualTo("未配置任何自定义配方");
+        assertThat(infos()).containsExactly(render("recipe.log.none_configured"));
     }
 
     @Test
@@ -114,8 +113,7 @@ class RecipeLogLanguageTest {
     void skipped() throws Exception {
         givenRecipesYml("recipes:\n  e: hello\n");
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.skipped", "e",
-                zh("recipe.reason.entry_expected_mapping", zh("recipe.found.text", "hello"))));
+        assertThat(warnings()).containsExactly(skipped("e", "entry_expected_mapping", foundText("hello")));
     }
 
     @Test
@@ -123,7 +121,7 @@ class RecipeLogLanguageTest {
     void registerFailed() throws Exception {
         givenRecipesYml(recipe("bad name", "DIAMOND", null, THREE_ROWS_D));
         service.initRecipes();
-        assertThat(warnings()).singleElement().asString().startsWith(zh("recipe.log.register_failed", "bad name", ""));
+        assertThat(warnings()).singleElement().asString().startsWith(render("recipe.log.register_failed", string("recipe", "bad name"), string("reason", "")));
     }
 
     @Test
@@ -133,9 +131,9 @@ class RecipeLogLanguageTest {
         definition.setOutput(null);
         Map<String, RecipeConfig.RecipeDefinition> recipes = new HashMap<>();
         recipes.put("invalid", definition);
-        when(config.getRecipes()).thenReturn(recipes);
+        config.setRecipes(recipes);
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.invalid_definition", "invalid"));
+        assertThat(warnings()).containsExactly(render("recipe.log.invalid_definition", string("recipe", "invalid")));
     }
 
     @Test
@@ -143,8 +141,10 @@ class RecipeLogLanguageTest {
     void invalidOutput() throws Exception {
         givenRecipesYml(recipe("big_stack", "DIAMOND", "100", THREE_ROWS_D));
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.invalid_output", "big_stack",
-                zh("recipe.reason.out_of_range", "output.amount", 100, "1", "64")));
+        String reason = render("recipe.reason.out_of_range", string("path", "output.amount"),
+                string("value", "100"), string("min", "1"), string("max", "64"));
+        assertThat(warnings()).containsExactly(
+                render("recipe.log.invalid_output", string("recipe", "big_stack"), string("reason", reason)));
     }
 
     @Test
@@ -160,16 +160,16 @@ class RecipeLogLanguageTest {
                 + "  i: 5\n  j: true\n  k: [1]\n");
         service.initRecipes();
         assertThat(warnings()).containsExactlyInAnyOrder(
-                zh("recipe.log.skipped", "a", zh("recipe.reason.expected_mapping", "output", zh("recipe.found.text", "DIAMOND"))),
-                zh("recipe.log.skipped", "b", zh("recipe.reason.expected_number", "output.amount", zh("recipe.found.text", "lots"))),
-                zh("recipe.log.skipped", "c", zh("recipe.reason.expected_list", "shape", zh("recipe.found.text", "DDD"))),
-                zh("recipe.log.skipped", "d", zh("recipe.reason.expected_text", "shape", zh("recipe.found.list"))),
-                zh("recipe.log.skipped", "e", zh("recipe.reason.expected_mapping", "ingredients", zh("recipe.found.text", "D"))),
-                zh("recipe.log.skipped", "g", zh("recipe.reason.empty_entry", "shape")),
-                zh("recipe.log.invalid_output", "h", zh("recipe.reason.must_not_be_empty", "output.material")),
-                zh("recipe.log.skipped", "i", zh("recipe.reason.entry_expected_mapping", zh("recipe.found.number"))),
-                zh("recipe.log.skipped", "j", zh("recipe.reason.entry_expected_mapping", zh("recipe.found.boolean"))),
-                zh("recipe.log.skipped", "k", zh("recipe.reason.entry_expected_mapping", zh("recipe.found.list"))));
+                skipped("a", "expected_mapping", string("path", "output"), foundText("DIAMOND")),
+                skipped("b", "expected_number", string("path", "output.amount"), foundText("lots")),
+                skipped("c", "expected_list", string("path", "shape"), foundText("DDD")),
+                skipped("d", "expected_text", string("path", "shape"), found("list")),
+                skipped("e", "expected_mapping", string("path", "ingredients"), foundText("D")),
+                skipped("g", "empty_entry", string("path", "shape")),
+                render("recipe.log.invalid_output", string("recipe", "h"), string("reason", render("recipe.reason.must_not_be_empty", string("path", "output.material")))),
+                skipped("i", "entry_expected_mapping", found("number")),
+                skipped("j", "entry_expected_mapping", found("boolean")),
+                skipped("k", "entry_expected_mapping", found("list")));
     }
 
     @Test
@@ -178,8 +178,8 @@ class RecipeLogLanguageTest {
         givenRecipesYml("recipes:\n  f:\n    ingredients:\n      D:\n  l:\n");
         service.initRecipes();
         assertThat(warnings()).containsExactly(
-                zh("recipe.log.skipped", "f", zh("recipe.reason.no_value", "ingredients.D")),
-                zh("recipe.log.skipped", "l", zh("recipe.reason.entry_expected_mapping", zh("recipe.found.nothing"))));
+                skipped("f", "no_value", string("path", "ingredients.D")),
+                skipped("l", "entry_expected_mapping", found("nothing")));
     }
 
     @Test
@@ -187,8 +187,7 @@ class RecipeLogLanguageTest {
     void foundMapping() throws Exception {
         givenRecipesYml("recipes:\n  m:\n    output:\n      material:\n        x: 1\n");
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.skipped", "m",
-                zh("recipe.reason.expected_text", "output.material", zh("recipe.found.mapping"))));
+        assertThat(warnings()).containsExactly(skipped("m", "expected_text", string("path", "output.material"), found("mapping")));
     }
 
     @Test
@@ -196,7 +195,7 @@ class RecipeLogLanguageTest {
     void invalidOutputMaterial() throws Exception {
         givenRecipesYml(recipe("no_such", "NOT_A_MATERIAL", null, THREE_ROWS_D));
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.refused_output_material", "no_such", "NOT_A_MATERIAL"));
+        assertThat(warnings()).containsExactly(render("recipe.log.refused_output_material", string("recipe", "no_such"), string("material", "NOT_A_MATERIAL")));
     }
 
     @Test
@@ -205,7 +204,7 @@ class RecipeLogLanguageTest {
         givenRecipesYml(recipe("two_rows", "DIAMOND", null, "    shape:", "      - \"DD\"", "      - \"DD\"",
                 "    ingredients:", "      D: DIAMOND"));
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.refused_shape_rows", "two_rows", "[DD, DD]"));
+        assertThat(warnings()).containsExactly(render("recipe.log.refused_shape_rows", string("recipe", "two_rows"), string("shape", "[DD, DD]")));
     }
 
     @Test
@@ -215,8 +214,8 @@ class RecipeLogLanguageTest {
                 "      - \"DDD\"", "    ingredients:", "      D: DIAMOND", "      xx: COAL", "      Q: NOPE_NOT_REAL"));
         service.initRecipes();
         assertThat(warnings()).containsExactlyInAnyOrder(
-                zh("recipe.log.refused_ingredient_key", "odd", "xx"),
-                zh("recipe.log.refused_ingredient_material", "odd", "Q", "NOPE_NOT_REAL"));
+                render("recipe.log.refused_ingredient_key", string("recipe", "odd"), string("ingredient", "xx")),
+                render("recipe.log.refused_ingredient_material", string("recipe", "odd"), string("ingredient", "Q"), string("material", "NOPE_NOT_REAL")));
     }
 
     @Test
@@ -225,7 +224,7 @@ class RecipeLogLanguageTest {
         givenRecipesYml(recipe("no_s", "DIAMOND", null, "    shape:", "      - \"DSD\"", "      - \"DSD\"",
                 "      - \"DSD\"", "    ingredients:", "      D: DIAMOND"));
         service.initRecipes();
-        assertThat(warnings()).containsExactly(zh("recipe.log.refused_shape_letter", "no_s", "S"));
+        assertThat(warnings()).containsExactly(render("recipe.log.refused_shape_letter", string("recipe", "no_s"), string("ingredient", "S")));
     }
 
     @Test
@@ -235,7 +234,7 @@ class RecipeLogLanguageTest {
         assertThat(service.initRecipes()).isEqualTo(1);
         service.removeRecipes();
         assertThat(infos()).containsExactly(
-                zh("recipe.log.registered", "good_one"),
-                zh("recipe.log.removed", "ultirecipe_good_one"));
+                render("recipe.log.registered", string("recipe", "good_one")),
+                render("recipe.log.removed", string("recipe", "ultirecipe_good_one")));
     }
 }

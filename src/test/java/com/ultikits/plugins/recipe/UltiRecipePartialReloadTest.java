@@ -1,185 +1,162 @@
 package com.ultikits.plugins.recipe;
 
+import com.ultikits.plugins.recipe.config.FrameworkRecipeConfig;
 import com.ultikits.plugins.recipe.config.RecipeConfig;
-import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.plugins.recipe.service.RecipeService;
+import com.ultikits.plugins.recipe.text.RecipeMessages;
 import com.ultikits.ultitools.abstracts.ReloadReport;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.context.SimpleContainer;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
-
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import com.ultikits.ultitools.testkit.text.MessageAssertions;
+import com.ultikits.ultitools.text.Messages;
+import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
 import org.junit.jupiter.api.Test;
-import org.mockito.Answers;
-import org.mockito.ArgumentCaptor;
+import org.mockbukkit.mockbukkit.ServerMock;
 
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.util.Collections;
-import java.util.List;
+import java.nio.file.Files;
+import java.util.Locale;
+import java.util.logging.Level;
 
+import static com.ultikits.ultitools.text.Arg.number;
+import static com.ultikits.ultitools.text.Arg.string;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.atLeast;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * {@code /ul reload UltiRecipe} reports a partial reload when {@code config/recipes.yml} could not be
- * read again (UltiKits/UltiRecipe#30; framework UltiTools-Reborn#529).
- * <p>
- * The framework hands the module's reload hook a fresh {@link ReloadReport} and replies to the sender with
- * the parts the hook recorded, instead of a plain success, when there are any. Each case calls that hook
- * the way the framework does - {@code UltiToolsPlugin#onReload(ReloadReport)}, through reflection, because
- * it is {@code protected} in another package - on a module double whose reload hooks run for real, with a
- * real {@code RecipeService} behind it. Nothing here names code added by the fix, so the same tests run
- * against the sources from before it: there the hook only logged the failure and the report stayed empty.
- * <p>
- * 重新读取 recipes.yml 失败时，{@code /ul reload UltiRecipe} 报告「部分重载」并写明原因，而不是一律回复成功。
- */
-@DisplayName("/ul reload UltiRecipe reports a failed re-read as a partial reload (#30)")
+@UltiToolsTest(value = UltiRecipe.class, config = @ConfigOverride(
+        module = UltiRecipe.class, file = "config/recipes.yml", key = "recipes",
+        value = "{gem: {output: {material: DIAMOND}, shape: [DDD, DDD, DDD], ingredients: {D: DIAMOND}}}"))
 class UltiRecipePartialReloadTest {
-
+    @Autowired
+    private UltiRecipe module;
+    @Autowired
     private RecipeConfig config;
-    private PluginLogger logger;
-    private UltiRecipe plugin;
+    @Autowired
+    private RecipeService service;
+    @Autowired
+    private Messages messages;
 
-    @BeforeEach
-    void setUp() throws Exception {
-        UltiRecipeTestHelper.setUp();
-        logger = mock(PluginLogger.class);
-        config = UltiRecipeTestHelper.createDefaultConfig();
-        final SimpleContainer context = mock(SimpleContainer.class);
-        plugin = mock(UltiRecipe.class, invocation -> {
-            String name = invocation.getMethod().getName();
-            if ("onReload".equals(name)) {
-                return invocation.callRealMethod();
+    @Test
+    void checkedReadFailureReportsPartialAndNamesTheFileAndError() throws Exception {
+        FrameworkRecipeConfig.setFallbackLanguage("en");
+        RecipeConfig unreadable = new RecipeConfig("config/recipes.yml") {
+            @Override
+            public void reload() throws IOException {
+                throw new IOException("disk gone");
             }
-            if ("getContext".equals(name)) {
-                return context;
-            }
-            if ("getLogger".equals(name)) {
-                return logger;
-            }
-            if ("i18n".equals(name)) {
-                return CatalogueText.answer("en").answer(invocation);
-            }
-            return Answers.RETURNS_DEFAULTS.answer(invocation);
-        });
-        RecipeService service = new RecipeService();
-        UltiRecipeTestHelper.setField(service, "plugin", plugin);
-        UltiRecipeTestHelper.setField(service, "config", config);
-        UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
-        when(context.getBean(RecipeService.class)).thenReturn(service);
-    }
+        };
+        unreadable.setRecipes(config.getRecipes());
+        // The real 7.1.0 binder wraps read refusals, and BeanOverrides cannot replace a config entity.
+        UltiRecipeTestHelper.setField(service, "config", unreadable);
+        try (var log = new RecipeTestLog()) {
+            ReloadReport report = new ReloadReport();
+            module.onReload(report);
 
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiRecipeTestHelper.tearDown();
-    }
-
-    /** Calls the module's reload hook as the framework's {@code reloadSelf()} does, with a fresh report. */
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration") // the hook is protected in the framework's package
-    private ReloadReport reload() throws Exception {
-        ReloadReport report = new ReloadReport();
-        Method hook = UltiToolsPlugin.class.getDeclaredMethod("onReload", ReloadReport.class);
-        hook.setAccessible(true);
-        try {
-            hook.invoke(plugin, report);
-        } catch (InvocationTargetException e) {
-            throw (Exception) e.getCause();
+            assertThat(report.isPartial()).isTrue();
+            assertThat(report.getPartialReasons()).containsExactly(
+                    "config/recipes.yml could not be read again (disk gone); the recipes loaded before stay registered");
+            assertThat(log.messages(Level.WARNING)).containsExactly(
+                    "Could not read config/recipes.yml again, so the recipes loaded before are registered again: disk gone");
+            assertThat(Bukkit.getRecipe(recipeKey("gem"))).isNotNull();
+        } finally {
+            UltiRecipeTestHelper.setField(service, "config", config);
         }
-        return report;
-    }
-
-    private List<String> warnings() {
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(logger, atLeast(0)).warn(captor.capture());
-        return captor.getAllValues();
     }
 
     @Test
-    @DisplayName("recipes.yml that cannot be read again: the report is partial and names the file and the error")
-    void failedReReadIsReportedAsPartial() throws Exception {
-        doThrow(new IOException("disk gone")).when(config).reload();
+    void malformedFileKeepsTheRecipeAndReportsPartialToThePlayer(ServerMock server) throws Exception {
+        FrameworkRecipeConfig.setFallbackLanguage("en");
+        var file = FrameworkRecipeConfig.file(FrameworkRecipeConfig.moduleDirectory()).toPath();
+        var original = Files.readAllBytes(file);
+        var player = server.addPlayer();
+        player.setLocale(Locale.SIMPLIFIED_CHINESE);
+        player.setOp(true);
+        while (player.nextComponentMessage() != null) {
+            continue;
+        }
+        try (var log = new RecipeTestLog()) {
+            // A syntactically broken document written after startup cannot be staged by @ConfigOverride.
+            Files.writeString(file, "recipes: [unterminated\n");
+            String error = assertThrows(ConfigurationException.class, config::reload).getMessage();
+            assertThat(error).contains("config/recipes.yml");
+            ReloadReport report = new ReloadReport();
+            module.onReload(report);
+            assertThat(report.isPartial()).isTrue();
+            assertThat(report.getPartialReasons()).containsExactly(
+                    "config/recipes.yml could not be read again (" + error + "); the recipes loaded before stay registered");
+            assertThat(log.messages(Level.WARNING)).containsExactly(
+                    "Could not read config/recipes.yml again, so the recipes loaded before are registered again: " + error);
+            assertThat(log.messages(Level.INFO)).contains("Recipes reloaded, 1 recipes total");
 
-        ReloadReport report = reload();
-
-        assertThat(report.isPartial()).as("the reply is the partial-reload reply, not the plain success").isTrue();
-        assertThat(report.getPartialReasons()).containsExactly(
-                "config/recipes.yml could not be read again (disk gone); the recipes loaded before stay registered");
-        assertThat(warnings()).as("the console still names the error, as before").containsExactly(
-                "Could not read config/recipes.yml again, so the recipes loaded before are registered again: disk gone");
-    }
-
-    /**
-     * The framework's contract once UltiTools-Reborn#589 is fixed (supervisor decision, recorded in
-     * 17-DECISIONS-FU.md): {@code reload()} of an unreadable or unparseable file leaves the configuration
-     * as it was and throws {@code ConfigurationException} naming the file and the cause. The module must
-     * treat it exactly like a failed read: record it, keep the recipes loaded before, not fail the reload.
-     */
-    @Test
-    @DisplayName("reload() throwing ConfigurationException (an unreadable or invalid file): partial, recipes kept, reload not failed")
-    void configurationExceptionIsReportedAsPartial() throws Exception {
-        ConfigurationException failure = new ConfigurationException(
-                "Cannot load config/recipes.yml: invalid YAML at line 2, column 6");
-        doThrow(failure).when(config).reload();
-
-        ReloadReport report = reload();
-
-        assertThat(report.isPartial()).isTrue();
-        assertThat(report.getPartialReasons()).containsExactly("config/recipes.yml could not be read again ("
-                + failure.getMessage() + "); the recipes loaded before stay registered");
-        assertThat(warnings()).containsExactly(
-                "Could not read config/recipes.yml again, so the recipes loaded before are registered again: "
-                        + failure.getMessage());
-        verify(logger).info("Recipes reloaded, 0 recipes total");
-    }
-
-    @Test
-    @DisplayName("control: a re-read that succeeds leaves the report complete")
-    void successfulReReadIsComplete() throws Exception {
-        when(config.getRecipes()).thenReturn(Collections.<String, RecipeConfig.RecipeDefinition>emptyMap());
-
-        ReloadReport report = reload();
-
-        assertThat(report.isPartial()).isFalse();
-        verify(config).reload();
-        verify(logger).info("Recipes reloaded, 0 recipes total");
+            String reason = RecipeMessages.plain(messages, player, "recipe.reload.partial_config", string("reason", error));
+            assertThat(reason).contains("无法重新读取 config/recipes.yml", error, "之前加载的配方继续有效");
+            assertThat(player.performCommand("recipe reload")).isTrue();
+            new MessageAssertions(messages).assertMessage(player, messages.key("recipe.reload.partial"),
+                    number("count", 1), string("reason", reason));
+            assertThat(player.nextComponentMessage()).isNull();
+            assertThat(Bukkit.getRecipe(recipeKey("gem"))).isNotNull();
+        } finally {
+            Files.write(file, original);
+            config.reload();
+        }
     }
 
     @Test
-    @DisplayName("the hook reloads the recipes once and logs the count it registered (UltiKits/UltiRecipe#11 Test B)")
-    void reloadReRegistersAndLogsTheCount() throws Exception {
-        RecipeConfig.RecipeDefinition recipe = new RecipeConfig.RecipeDefinition();
-        RecipeConfig.OutputItem output = new RecipeConfig.OutputItem();
-        output.setMaterial("DIAMOND");
-        recipe.setOutput(output);
-        recipe.setShape(java.util.Arrays.asList("DDD", "DDD", "DDD"));
-        recipe.setIngredients(Collections.singletonMap("D", "DIAMOND"));
-        when(config.getRecipes()).thenReturn(Collections.singletonMap("gem", recipe));
+    void successfulHookReadsTheNewFileAndReplacesTheRecipe() throws Exception {
+        FrameworkRecipeConfig.setFallbackLanguage("en");
+        var directory = FrameworkRecipeConfig.moduleDirectory();
+        var file = FrameworkRecipeConfig.file(directory).toPath();
+        var original = Files.readAllBytes(file);
+        try (var log = new RecipeTestLog()) {
+            // The scenario is a change on disk after the startup override, not another startup value.
+            FrameworkRecipeConfig.write(directory, """
+                    enabled: true
+                    recipes:
+                      revised:
+                        output: {material: EGG}
+                        shape: [AAA, AAA, AAA]
+                        ingredients: {A: APPLE}
+                    """);
+            ReloadReport report = new ReloadReport();
+            module.onReload(report);
 
-        ReloadReport report = reload();
-
-        assertThat(report.isPartial()).isFalse();
-        verify(config).reload();
-        verify(logger).info("Registered recipe: gem");
-        verify(logger).info("Recipes reloaded, 1 recipes total");
+            assertThat(report.isPartial()).isFalse();
+            assertThat(Bukkit.getRecipe(recipeKey("gem"))).isNull();
+            assertThat(Bukkit.getRecipe(recipeKey("revised"))).isNotNull();
+            assertThat(log.messages(Level.INFO)).containsExactly(
+                    "Removed recipe: ultirecipe_gem", "Registered recipe: revised", "Recipes reloaded, 1 recipes total");
+        } finally {
+            Files.write(file, original);
+            service.reloadRecipes();
+        }
     }
 
     @Test
-    @DisplayName("no RecipeService bean (enabled: false at start-up): the hook does nothing and the report is complete (UltiKits/UltiRecipe#11 Test C)")
-    void noServiceBean() throws Exception {
-        when(plugin.getContext().getBean(RecipeService.class)).thenReturn(null);
+    void successfulReloadOfAnEmptiedFileIsComplete() throws Exception {
+        FrameworkRecipeConfig.setFallbackLanguage("en");
+        var directory = FrameworkRecipeConfig.moduleDirectory();
+        var file = FrameworkRecipeConfig.file(directory).toPath();
+        var original = Files.readAllBytes(file);
+        try (var log = new RecipeTestLog()) {
+            // Emptying the on-disk map after startup must not retain the configured startup recipe.
+            FrameworkRecipeConfig.write(directory, "enabled: true\nrecipes: {}\n");
+            ReloadReport report = new ReloadReport();
+            module.onReload(report);
 
-        ReloadReport report = reload();
+            assertThat(report.isPartial()).isFalse();
+            assertThat(Bukkit.getRecipe(recipeKey("gem"))).isNull();
+            assertThat(log.messages(Level.INFO)).containsExactly("Removed recipe: ultirecipe_gem",
+                    "No custom recipes configured", "Recipes reloaded, 0 recipes total");
+        } finally {
+            Files.write(file, original);
+            service.reloadRecipes();
+        }
+    }
 
-        assertThat(report.isPartial()).isFalse();
-        verify(logger, org.mockito.Mockito.never()).info(org.mockito.ArgumentMatchers.startsWith("Recipes reloaded"));
+    private static NamespacedKey recipeKey(String name) {
+        return new NamespacedKey("ultitools", "ultirecipe_" + name);
     }
 }

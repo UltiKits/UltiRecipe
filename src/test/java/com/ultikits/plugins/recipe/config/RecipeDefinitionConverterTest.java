@@ -1,18 +1,18 @@
 package com.ultikits.plugins.recipe.config;
 
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.plugins.recipe.UltiRecipe;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.config.convert.ConversionException;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 6.2 binder read (UltiKits/UltiRecipe#32).
  * <p>
  * Every case goes through the module's converter registry exactly as the framework prepares it at module
- * load ({@link FrameworkRecipeConfig#prepare}), never through the converter class by name, so the same
+ * load, never through the converter class by name, so the same
  * tests run unchanged against the sources from before the converter existed: there the registry has no
  * converter for {@code RecipeDefinition} and every case fails.
  * <p>
@@ -42,20 +42,19 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 转换器满足框架的往返约定，并且读出 6.2 绑定器能读出的每一个配方。
  */
 @DisplayName("RecipeDefinition converter: round trip and 6.2 parity (#32)")
+@UltiToolsTest(UltiRecipe.class)
 class RecipeDefinitionConverterTest {
 
     private static final List<String> AT = Arrays.asList("recipes", "sample");
 
-    @TempDir
-    Path tempDir;
+    @Autowired
+    private UltiRecipe module;
 
     private ConverterRegistry registry;
 
     @BeforeEach
     void setUp() {
-        UltiToolsPlugin plugin = FrameworkRecipeConfig.plugin(tempDir, "en");
-        FrameworkRecipeConfig.prepare(plugin);
-        registry = ConverterRegistry.forModule(plugin);
+        registry = ConverterRegistry.forModule(module);
     }
 
     private Object toPlain(RecipeConfig.RecipeDefinition value) throws ConversionException {

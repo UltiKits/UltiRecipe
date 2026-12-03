@@ -46,9 +46,6 @@ import java.util.Map;
  * <p>
  * A top-level class with a public no-argument constructor, as the framework's discovery requires; it is
  * not an IoC bean and holds no state.
- * <p>
- * 配方表的转换器：框架在构造配置前从本模块扫描包里发现它，用它读写 {@code recipes.<name>}。读不成配方的值
- * 原样保留并附上原因，由 {@code RecipeService} 跳过并点名，写回时一字不改。
  */
 @ConfigConverterFor(RecipeConfig.RecipeDefinition.class)
 public class RecipeDefinitionConverter implements ConfigConverter<RecipeConfig.RecipeDefinition> {

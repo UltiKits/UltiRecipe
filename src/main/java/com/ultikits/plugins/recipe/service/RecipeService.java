@@ -2,6 +2,8 @@ package com.ultikits.plugins.recipe.service;
 
 import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.plugins.recipe.config.RecipeProblem;
+import com.ultikits.plugins.recipe.text.LegacyConfigText;
+import com.ultikits.plugins.recipe.text.RecipeMessages;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
@@ -9,8 +11,11 @@ import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
@@ -27,8 +32,6 @@ import java.util.stream.Collectors;
  * <p>
  * Handles recipe registration, removal, and reloading.
  * Only active when enabled in recipes.yml configuration.
- * <p>
- * 仅在 recipes.yml 配置中启用时激活。
  *
  * @author wisdomme
  * @version 1.0.0
@@ -43,6 +46,9 @@ public class RecipeService {
     @Autowired
     private RecipeConfig config;
 
+    @Autowired
+    private Messages messages;
+
     /**
      * Set of registered recipe keys for cleanup.
      */
@@ -53,17 +59,6 @@ public class RecipeService {
      * Package-private for testing.
      */
     Plugin pluginInstance;
-
-    /**
-     * The module's catalogue, for rendering a {@link RecipeProblem}: each problem looks its own text up
-     * through a literal key, so this lookup only forwards the key it is given.
-     */
-    private final RecipeProblem.Text text = new RecipeProblem.Text() {
-        @Override
-        public String i18n(String key) {
-            return plugin.i18n(key);
-        }
-    };
 
     private PluginLogger getLogger() {
         return plugin.getLogger();
@@ -83,8 +78,6 @@ public class RecipeService {
     /**
      * Initializes all recipes from configuration.
      * Only called when the service is active (enabled in config).
-     * <p>
-     * 仅在服务激活时调用（配置中启用）。
      *
      * @return the number of recipes registered
      */
@@ -92,7 +85,7 @@ public class RecipeService {
         Map<String, RecipeConfig.RecipeDefinition> recipes = config.getRecipes();
 
         if (recipes == null || recipes.isEmpty()) {
-            getLogger().info(plugin.i18n("recipe.log.none_configured"));
+            getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.none_configured"));
             return 0;
         }
 
@@ -108,7 +101,8 @@ public class RecipeService {
             // reports through the message it always did.
             RecipeProblem unreadable = unreadable(definition);
             if (unreadable != null) {
-                getLogger().warn(String.format(plugin.i18n("recipe.log.skipped"), recipeName, unreadable.render(text)));
+                getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.skipped",
+                        Arg.string("recipe", recipeName), Arg.text("reason", unreadable.message(messages))));
                 continue;
             }
 
@@ -117,7 +111,8 @@ public class RecipeService {
                     count++;
                 }
             } catch (Exception e) {
-                getLogger().warn(String.format(plugin.i18n("recipe.log.register_failed"), recipeName, e.getMessage()));
+                getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.register_failed",
+                        Arg.string("recipe", recipeName), Arg.string("reason", String.valueOf(e.getMessage()))));
             }
         }
 
@@ -162,7 +157,7 @@ public class RecipeService {
         // The converter keeps an absent part null and an empty one empty (UltiKits/UltiRecipe#32); the
         // 6.2 binder turned both into null for this guard, so the operator reads the same line.
         if (isAbsentOrEmpty(definition)) {
-            getLogger().warn(String.format(plugin.i18n("recipe.log.invalid_definition"), name));
+            getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.invalid_definition", Arg.string("recipe", name)));
             return false;
         }
 
@@ -176,18 +171,21 @@ public class RecipeService {
         // rest of the file still registers, and nothing is clamped.
         RecipeProblem outputViolation = definition.getOutput().findConstraintViolation();
         if (outputViolation != null) {
-            getLogger().warn(String.format(plugin.i18n("recipe.log.invalid_output"), name,
-                    outputViolation.render(text)));
+            getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.invalid_output", Arg.string("recipe", name),
+                    Arg.text("reason", outputViolation.message(messages))));
             return false;
         }
 
-        // Create output item
-        ItemStack output = createOutputItem(definition.getOutput());
-        if (output == null) {
-            getLogger().warn(String.format(plugin.i18n("recipe.log.refused_output_material"), name,
-                    definition.getOutput().getMaterial()));
+        String outputMaterialName = definition.getOutput().getMaterial();
+        Material outputMaterial = Material.matchMaterial(outputMaterialName);
+        if (!isItemMaterial(outputMaterial)) {
+            Arg[] args = {Arg.string("recipe", name), Arg.string("material", outputMaterialName)};
+            getLogger().warn(outputMaterial == null
+                    ? RecipeMessages.serverPlain(messages, "recipe.log.refused_output_material", args)
+                    : RecipeMessages.serverPlain(messages, "recipe.log.refused_output_not_item", args));
             return false;
         }
+        ItemStack output = createOutputItem(definition.getOutput(), outputMaterial);
 
         // Create recipe - use plugin instance for NamespacedKey since UltiToolsPlugin doesn't extend JavaPlugin
         NamespacedKey key = new NamespacedKey(getPluginInstance(), "ultirecipe_" + name);
@@ -196,7 +194,8 @@ public class RecipeService {
         // Set shape
         List<String> shape = definition.getShape();
         if (shape.size() != 3) {
-            getLogger().warn(String.format(plugin.i18n("recipe.log.refused_shape_rows"), name, shape));
+            getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.refused_shape_rows",
+                    Arg.string("recipe", name), Arg.string("shape", shape.toString())));
             return false;
         }
         recipe.shape(shape.get(0), shape.get(1), shape.get(2));
@@ -215,15 +214,18 @@ public class RecipeService {
             String materialName = ingredient.getValue();
 
             if (charKey.length() != 1) {
-                getLogger().warn(String.format(plugin.i18n("recipe.log.refused_ingredient_key"), name, charKey));
+                getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.refused_ingredient_key",
+                        Arg.string("recipe", name), Arg.string("ingredient", charKey)));
                 usable = false;
                 continue;
             }
 
             Material material = Material.matchMaterial(materialName);
-            if (material == null) {
-                getLogger().warn(String.format(plugin.i18n("recipe.log.refused_ingredient_material"),
-                        name, charKey, materialName));
+            if (!isItemMaterial(material)) {
+                Arg[] args = {Arg.string("recipe", name), Arg.string("ingredient", charKey), Arg.string("material", materialName)};
+                getLogger().warn(material == null
+                        ? RecipeMessages.serverPlain(messages, "recipe.log.refused_ingredient_material", args)
+                        : RecipeMessages.serverPlain(messages, "recipe.log.refused_ingredient_not_item", args));
                 usable = false;
                 continue;
             }
@@ -239,7 +241,8 @@ public class RecipeService {
         for (String row : shape) {
             for (char letter : row.toCharArray()) {
                 if (letter != ' ' && !ingredients.containsKey(String.valueOf(letter)) && named.add(letter)) {
-                    getLogger().warn(String.format(plugin.i18n("recipe.log.refused_shape_letter"), name, letter));
+                    getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.refused_shape_letter",
+                            Arg.string("recipe", name), Arg.string("ingredient", Character.toString(letter))));
                     usable = false;
                 }
             }
@@ -255,7 +258,7 @@ public class RecipeService {
         Bukkit.addRecipe(recipe);
         registeredRecipes.add(key);
         
-        getLogger().info(String.format(plugin.i18n("recipe.log.registered"), name));
+        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered", Arg.string("recipe", name)));
         return true;
     }
 
@@ -273,29 +276,23 @@ public class RecipeService {
      * Creates an output ItemStack from configuration.
      *
      * @param outputConfig the output configuration
-     * @return the created ItemStack, or null if invalid
+     * @param material the validated item material
+     * @return the created ItemStack
      */
-    private ItemStack createOutputItem(RecipeConfig.OutputItem outputConfig) {
-        Material material = Material.matchMaterial(outputConfig.getMaterial());
-        if (material == null) {
-            return null;
-        }
-
+    private ItemStack createOutputItem(RecipeConfig.OutputItem outputConfig, Material material) {
         ItemStack item = new ItemStack(material, outputConfig.getAmount());
         ItemMeta meta = item.getItemMeta();
         
         if (meta != null) {
             // Set custom name
             if (outputConfig.getName() != null && !outputConfig.getName().isEmpty()) {
-                meta.setDisplayName(translateColorCodes(outputConfig.getName()));
+                meta.displayName(LegacyConfigText.itemText(outputConfig.getName()));
             }
             
             // Set lore
             if (outputConfig.getLore() != null && !outputConfig.getLore().isEmpty()) {
-                List<String> lore = outputConfig.getLore().stream()
-                        .map(this::translateColorCodes)
-                        .collect(Collectors.toList());
-                meta.setLore(lore);
+                List<Component> lore = outputConfig.getLore().stream().map(LegacyConfigText::itemText).toList();
+                meta.lore(lore);
             }
             
             item.setItemMeta(meta);
@@ -304,14 +301,8 @@ public class RecipeService {
         return item;
     }
 
-    /**
-     * Translates color codes (&) to Minecraft color codes (§).
-     *
-     * @param text the text to translate
-     * @return the translated text
-     */
-    private String translateColorCodes(String text) {
-        return ChatColor.translateAlternateColorCodes('&', text);
+    private static boolean isItemMaterial(Material material) {
+        return material != null && !material.isAir() && material.isItem();
     }
 
     /**
@@ -320,7 +311,7 @@ public class RecipeService {
     public void removeRecipes() {
         for (NamespacedKey key : registeredRecipes) {
             Bukkit.removeRecipe(key);
-            getLogger().info(String.format(plugin.i18n("recipe.log.removed"), key.getKey()));
+            getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.removed", Arg.string("recipe", key.getKey())));
         }
         registeredRecipes.clear();
     }
@@ -356,11 +347,17 @@ public class RecipeService {
      * @return the number of recipes registered after reload
      */
     public int reloadRecipes(ReloadReport report) {
+        return reloadRecipes(report, Audience.empty());
+    }
+
+    /** Reloads recipes with the partial reason rendered for the command recipient. */
+    public int reloadRecipes(ReloadReport report, Audience viewer) {
         try {
             config.reload();
         } catch (IOException | ConfigurationException e) {
-            getLogger().warn(String.format(plugin.i18n("recipe.log.config_reload_failed"), e.getMessage()));
-            report.partial(String.format(plugin.i18n("recipe.reload.partial_config"), e.getMessage()));
+            Arg reason = Arg.string("reason", String.valueOf(e.getMessage()));
+            getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.config_reload_failed", reason));
+            report.partial(RecipeMessages.plain(messages, viewer, "recipe.reload.partial_config", reason));
         }
         removeRecipes();
         return initRecipes();

@@ -4,10 +4,11 @@ import com.ultikits.plugins.recipe.UltiRecipe;
 import com.ultikits.plugins.recipe.i18n.I18nSourceScanner.KeySite;
 import com.ultikits.plugins.recipe.i18n.I18nSourceScanner.SiteKind;
 import com.ultikits.plugins.recipe.i18n.I18nSourceScanner.SourceFile;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.command.CmdParam;
 import com.ultikits.ultitools.annotations.command.CmdSuggest;
-import com.ultikits.ultitools.entities.Language;
+import net.kyori.adventure.text.minimessage.tag.standard.StandardTags;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -17,9 +18,7 @@ import org.junit.jupiter.api.Test;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
-import java.io.Reader;
 import java.io.StringReader;
-import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,17 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Language guard 1: every key this module hands to the catalogue exists in every catalogue the
  * framework would load, and every catalogue entry is reachable from the source.
  * <p>
- * A missing key renders as the key itself and logs nothing ({@code Language#getLocalizedText}), so
- * without this test the defect is silent. A catalogue entry no code can produce is the other half
- * of the same class: text that was written to be shown and never is (UltiKits/UltiBackup#15).
- * <p>
- * Fidelity: catalogues are parsed by the framework's own {@link Language} ({@code fromYaml}
- * flattens nested YAML with {@code getKeys(true)} and keeps only string leaves; JSON goes through
- * its Gson constructor), located where {@code UltiToolsPlugin#loadLanguageFromJar} looks (the
- * module's own code source, {@code lang/<code><ext>}), in the framework's own extension order
- * (read from {@code UltiToolsPlugin.LANGUAGE_EXTENSIONS}). Nothing about the loader is copied.
- * <p>
- * Module catalogue tests are maintained separately; shared properties do not imply byte-identical copies.
+ * Check both shipped YAML catalogues against the annotated and Java message call sites.
  */
 @DisplayName("Language guard 1: catalogue keys")
 class UltiRecipeLanguageCatalogueTest {
@@ -60,7 +49,7 @@ class UltiRecipeLanguageCatalogueTest {
     /** The module's main class; its code source is where the framework reads the catalogues. */
     private static final Class<?> MAIN_CLASS = UltiRecipe.class;
 
-    /** Language codes every module must ship. Any other code found in {@code lang/} is checked too. */
+    /** Required language codes. Any other code in {@code messages/} is checked too. */
     private static final List<String> REQUIRED_CODES = Arrays.asList("en", "zh");
 
     /**
@@ -352,9 +341,17 @@ class UltiRecipeLanguageCatalogueTest {
             previous = "?".equals(argument) ? previous : argument;
             found.add("arg" + argument + ":%" + flags.replace("<", "") + m.group("conversion"));
         }
+        Matcher tag = NAMED_ARGUMENT.matcher(text == null ? "" : text);
+        while (tag.find()) {
+            if (!StandardTags.defaults().has(tag.group(1))) {
+                found.add(tag.group());
+            }
+        }
         Collections.sort(found);
         return found;
     }
+
+    private static final Pattern NAMED_ARGUMENT = Pattern.compile("(?<!\\\\)<([a-z][a-z0-9_-]*)>");
 
     /**
      * {@code {NAME}}/{@code {0}} tokens, the bare {@code {}} argument marker SLF4J and the framework's
@@ -494,24 +491,17 @@ class UltiRecipeLanguageCatalogueTest {
         }
     }
 
-    /** {@code lang/} inside the module's code source -- where {@code loadLanguageFromJar} looks. */
+    /** {@code messages/} inside the module's code source. */
     static File catalogueDirectory() throws Exception {
         File location = new File(MAIN_CLASS.getProtectionDomain().getCodeSource().getLocation().toURI());
         assertThat(location).as("module code source (Maven's target/classes)").isDirectory();
-        return new File(location, "lang");
+        return new File(location, "messages");
     }
 
-    /** The framework's own extension order, read from the framework rather than restated. */
-    static String[] languageExtensions() throws Exception {
-        Field f = UltiToolsPlugin.class.getDeclaredField("LANGUAGE_EXTENSIONS");
-        f.setAccessible(true);
-        return ((String[]) f.get(null)).clone();
+    static String[] languageExtensions() {
+        return new String[]{".yml"};
     }
 
-    /**
-     * Resolves each language code the way {@code UltiToolsPlugin#resolveJarLanguage} does: the first
-     * extension, in the framework's order, that exists.
-     */
     static synchronized List<Catalogue> loadModuleCatalogues() throws Exception {
         if (loaded == null) {
             File langDir = catalogueDirectory();
@@ -525,7 +515,7 @@ class UltiRecipeLanguageCatalogueTest {
                 if (files != null) {
                     File f = files.get(0);
                     String ext = f.getName().substring(code.length());
-                    result.add(new Catalogue(code, "lang/" + f.getName(), parse(f.toPath(), ext)));
+                    result.add(new Catalogue(code, "messages/" + f.getName(), parse(f.toPath(), ext)));
                 }
             }
             loaded = Collections.unmodifiableList(result);
@@ -543,30 +533,20 @@ class UltiRecipeLanguageCatalogueTest {
     }
 
     static Map<String, String> parse(BufferedReader reader, String extension) throws IOException {
-        Language language;
-        if (".json".equals(extension)) {
-            StringBuilder joined = new StringBuilder();
-            String line;
-            while ((line = reader.readLine()) != null) {
-                joined.append(line);
-            }
-            language = new Language(joined.toString());
-        } else {
-            language = Language.fromYaml((Reader) reader);
+        var catalogue = new YamlConfiguration();
+        if (!".yml".equals(extension)) {
+            throw new IOException("Unsupported catalogue extension: " + extension);
         }
-        return dictionaryOf(language);
-    }
-
-    @SuppressWarnings("unchecked")
-    static Map<String, String> dictionaryOf(Language language) {
         try {
-            Field f = Language.class.getDeclaredField("dictionary");
-            f.setAccessible(true);
-            return Collections.unmodifiableMap(new LinkedHashMap<>((Map<String, String>) f.get(language)));
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("the framework's Language no longer has a 'dictionary' field; "
-                    + "update this guard to read its entries another way", e);
+            catalogue.load(reader);
+        } catch (InvalidConfigurationException invalid) {
+            throw new IOException("Invalid catalogue YAML", invalid);
         }
+        Map<String, String> entries = new LinkedHashMap<>();
+        catalogue.getValues(true).forEach((key, value) -> {
+            if (value instanceof String text) entries.put(key, text);
+        });
+        return Collections.unmodifiableMap(entries);
     }
 
     // ================================================================== the guard's own behaviour
@@ -605,10 +585,11 @@ class UltiRecipeLanguageCatalogueTest {
         }
 
         @Test
-        @DisplayName("JSON goes through the framework's Gson constructor")
-        void jsonIsParsedByTheFramework() throws IOException {
-            Map<String, String> entries = parse(new BufferedReader(new StringReader("{\n\"k\": \"v\"\n}")), ".json");
-            assertThat(entries).containsExactly(org.assertj.core.api.Assertions.entry("k", "v"));
+        @DisplayName("JSON is not a 7.x message catalogue")
+        void jsonIsNotA7xCatalogue() {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    parse(new BufferedReader(new StringReader("{\"key\":\"text\"}")), ".json"))
+                    .isInstanceOf(IOException.class);
         }
     }
 
@@ -926,6 +907,15 @@ class UltiRecipeLanguageCatalogueTest {
             List<String> problems = chineseTextInEnglish(Arrays.asList(
                     yaml("en", "a: \"ok\"\nb: \"\u4e2d\"\n"), yaml("zh", "a: \"\u4e2d\"\n")));
             assertThat(problems).singleElement().asString().contains("lang/en.yml").contains("\"b\"");
+        }
+
+        @Test
+        void comparesMiniMessageArgumentsButNotFormattingOrOrder() throws IOException {
+            assertThat(placeholderMismatches(Arrays.asList(
+                    yaml("en", "lost: '<green><recipe>: <count>'\nchanged: '<recipe>'\nordered: '<gold><recipe> <count>'\n"),
+                    yaml("zh", "lost: '<red><recipe>'\nchanged: '<material>'\nordered: '<gray><count> <recipe>'\n"))))
+                    .extracting(problem -> problem.substring(0, problem.indexOf(' ')))
+                    .containsExactly("\"changed\"", "\"lost\"");
         }
 
         @Test

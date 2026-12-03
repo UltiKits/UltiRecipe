@@ -1,12 +1,15 @@
 package com.ultikits.plugins.recipe.service;
 
-import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
+import com.ultikits.plugins.recipe.RecipeTestLog;
+import com.ultikits.plugins.recipe.UltiRecipe;
 import com.ultikits.plugins.recipe.config.FrameworkRecipeConfig;
 import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.ultitools.annotations.ConfigEntry;
 import com.ultikits.ultitools.annotations.config.NotEmpty;
 import com.ultikits.ultitools.annotations.config.Range;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -19,57 +22,27 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.mockito.ArgumentCaptor;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.startsWith;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
-/**
- * Loading a real, non-empty {@code recipes.yml} (UltiKits/UltiRecipe#16, UltiKits/UltiRecipe#32).
- *
- * <p>Every case here feeds {@code RecipeService} the value the FRAMEWORK actually produces for the
- * {@code recipes} key: it writes the YAML to a temporary {@code config/recipes.yml} and loads it with
- * {@link FrameworkRecipeConfig}, which runs the framework's own module-load preparation (converter
- * discovery and the declared-type check) and then {@code RecipeConfig#init}. On UltiTools-API 6.3.0 the
- * declared {@code Map<String, RecipeDefinition>} is bound through the module's
- * {@code RecipeDefinitionConverter}; before that converter existed the framework refused the module at
- * load, so every case here failed in its fixture (UltiKits/UltiRecipe#32). {@code RecipeServiceTest}
- * builds its fixtures by calling {@code new RecipeDefinition()} and the setters, which is a shape no
- * server produces on its own - that is why this class exists beside it.
- *
- * <p>Up to UltiTools-API 6.2 this class reproduced the 6.2 binder instead ({@code YamlConfiguration} and
- * {@code DefaultConfigParser#parse}, which left every recipe a {@code LinkedHashMap}). The operator
- * messages it asserts were captured against that binder and are unchanged: the converter carries a
- * value it cannot read into the map as written, and {@code RecipeService} skips it with the same line.
- *
- * <p>The class deliberately touches nothing but {@code RecipeService}'s own public surface and the
- * framework, so it compiles unchanged against the pre-fix sources and the revert proof's RED is a real
- * test failure rather than a compilation error.
- *
- * <p>No Bukkit static is stubbed. {@code Material.matchMaterial} and {@code Bukkit.addRecipe} run
- * for real against the live test server {@link UltiRecipeTestHelper#setUp()} starts, and the
- * registered recipe is read back out of that server's own registry. An assertion that only
- * counted registrations could pass while the output item was built from nothing; reading the
- * result item back is what makes that impossible.
- */
+/** Exercises the framework's real YAML binder and reads resulting recipes back from Bukkit. */
+@UltiToolsTest(UltiRecipe.class)
 @DisplayName("RecipeService — loading a real recipes.yml (UltiKits/UltiRecipe#16)")
 class RecipeYamlLoadTest {
 
@@ -109,25 +82,27 @@ class RecipeYamlLoadTest {
             + "      D: DIAMOND\n"
             + "      S: STICK\n";
 
+    @Autowired
     private RecipeService service;
+    @Autowired
     private RecipeConfig config;
-
-    @TempDir
-    Path tempDir;
+    @Autowired
+    private UltiRecipe module;
+    private RecipeTestLog log;
+    private Path fixture;
 
     @BeforeEach
     void setUp() throws Exception {
-        UltiRecipeTestHelper.setUp();
-        config = UltiRecipeTestHelper.createDefaultConfig();
-        service = new RecipeService();
-        UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
-        UltiRecipeTestHelper.setField(service, "config", config);
-        UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
+        fixture = FrameworkRecipeConfig.fixtureDirectory();
+        FrameworkRecipeConfig.setFallbackLanguage("en");
+        log = new RecipeTestLog();
     }
 
     @AfterEach
-    void tearDown() throws Exception {
-        UltiRecipeTestHelper.tearDown();
+    void tearDown() {
+        log.close();
+        service.removeRecipes();
+        config.setRecipes(Map.of());
     }
 
     /**
@@ -192,31 +167,23 @@ class RecipeYamlLoadTest {
 
     // --- fixtures -------------------------------------------------------------------------
 
-    /**
-     * Writes a {@code recipes.yml} body, loads it through the framework as a module start does, and hands
-     * the bound map to the config bean the service reads.
-     */
     private void givenRecipesYml(String yml) throws Exception {
-        FrameworkRecipeConfig.write(tempDir, yml);
-        RecipeConfig loaded = FrameworkRecipeConfig.load(tempDir, "en");
-        when(config.getRecipes()).thenReturn(loaded.getRecipes());
+        // The parameterized binder cases exercise complete YAML documents, including invalid input and explicit nulls.
+        FrameworkRecipeConfig.write(fixture, yml);
+        config.setRecipes(FrameworkRecipeConfig.load(fixture, "en", module).getRecipes());
     }
 
-    /** Hands the config bean a map built in code rather than loaded from a file. */
     private void givenRecipes(Map<String, RecipeConfig.RecipeDefinition> recipes) {
-        when(config.getRecipes()).thenReturn(recipes);
+        config.setRecipes(recipes);
     }
 
     private List<String> warnings() {
-        PluginLogger logger = UltiRecipeTestHelper.getMockLogger();
-        ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
-        verify(logger, org.mockito.Mockito.atLeast(0)).warn(captor.capture());
-        return captor.getAllValues();
+        return log.messages(Level.WARNING);
     }
 
     private ShapedRecipe registered(String key) {
         Recipe recipe = Bukkit.getRecipe(
-                new NamespacedKey(UltiRecipeTestHelper.getMockJavaPlugin(), "ultirecipe_" + key));
+                new NamespacedKey(Bukkit.getPluginManager().getPlugin("UltiTools"), "ultirecipe_" + key));
         assertThat(recipe).as("recipe '%s' in the server's own registry", key).isNotNull();
         return (ShapedRecipe) recipe;
     }
@@ -235,7 +202,7 @@ class RecipeYamlLoadTest {
             assertThat(service.initRecipes()).isEqualTo(1);
 
             assertThat(service.getRecipeList()).containsExactly("custom_sword");
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).warn(anyString());
+            assertThat(warnings()).isEmpty();
 
             ShapedRecipe recipe = registered("custom_sword");
             assertThat(recipe.getShape()).containsExactly(" D ", " D ", " S ");
@@ -373,8 +340,8 @@ class RecipeYamlLoadTest {
 
             assertThat(service.initRecipes()).isZero();
             assertThat(service.getRecipeList()).isEmpty();
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).warn(anyString());
-            verify(UltiRecipeTestHelper.getMockLogger()).info("No custom recipes configured");
+            assertThat(warnings()).isEmpty();
+            assertThat(log.messages(Level.INFO)).containsExactly("No custom recipes configured");
         }
     }
 
@@ -459,7 +426,7 @@ class RecipeYamlLoadTest {
             assertThat(service.initRecipes()).isZero();
             assertThat(service.getRecipeList()).isEmpty();
             // The harm is the false success, so assert its absence directly.
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).info(startsWith("Registered recipe"));
+            assertThat(log.messages(Level.INFO)).noneMatch(line -> line.startsWith("Registered recipe"));
             assertThat(warnings()).containsExactly("Invalid recipe definition for: " + key);
         }
 
@@ -608,7 +575,7 @@ class RecipeYamlLoadTest {
 
             assertThat(service.initRecipes()).isZero();
             assertThat(service.getRecipeList()).isEmpty();
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).info(startsWith("Registered recipe"));
+            assertThat(log.messages(Level.INFO)).noneMatch(line -> line.startsWith("Registered recipe"));
             assertThat(warnings()).containsExactly(
                     "Invalid output for recipe: blank_material - output.material: must not be empty");
         }
@@ -630,7 +597,7 @@ class RecipeYamlLoadTest {
 
             assertThat(service.initRecipes()).isZero();
             assertThat(service.getRecipeList()).isEmpty();
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).info(startsWith("Registered recipe"));
+            assertThat(log.messages(Level.INFO)).noneMatch(line -> line.startsWith("Registered recipe"));
             assertThat(warnings()).containsExactly(
                     "Recipe 'bad_material' not registered: unknown output material 'NOT_A_MATERIAL'");
         }
@@ -746,9 +713,9 @@ class RecipeYamlLoadTest {
             assertThat(service.initRecipes()).isEqualTo(1);
             assertThat(warnings()).containsExactly(
                     "Recipe 'partial' not registered: ingredient 'S' names an unknown material 'NOT_A_MATERIAL'");
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).info("Registered recipe: partial");
+            assertThat(log.messages(Level.INFO)).doesNotContain("Registered recipe: partial");
             assertThat(service.getRecipeList()).containsExactly("good");
-            assertThat(Bukkit.getRecipe(new NamespacedKey(UltiRecipeTestHelper.getMockJavaPlugin(),
+            assertThat(Bukkit.getRecipe(new NamespacedKey(Bukkit.getPluginManager().getPlugin("UltiTools"),
                     "ultirecipe_partial"))).isNull();
         }
 
@@ -1137,36 +1104,53 @@ class RecipeYamlLoadTest {
         @Test
         @DisplayName("an edit made after start-up is what the reload registers")
         void editedFileIsRegistered() throws Exception {
-            givenRecipesYml(LEGAL_SWORD);
-            assertThat(service.initRecipes()).isEqualTo(1);
-            // The operator edits the file: the next read of it yields only the 'good' recipe
-            org.mockito.Mockito.doAnswer(invocation -> {
-                givenRecipesYml("recipes:\n" + GOOD_ENTRY);
-                return null;
-            }).when(config).reload();
+            var directory = FrameworkRecipeConfig.moduleDirectory();
+            var file = FrameworkRecipeConfig.file(directory).toPath();
+            byte[] previous = Files.readAllBytes(file);
 
-            int count = service.reloadRecipes();
+            try {
+                // This is an operator edit after startup, which @ConfigOverride cannot represent.
+                FrameworkRecipeConfig.write(directory, LEGAL_SWORD);
+                config.init(module);
+                assertThat(service.initRecipes()).isOne();
+                FrameworkRecipeConfig.write(directory, "recipes:\n" + GOOD_ENTRY);
+                assertThat(service.reloadRecipes()).isOne();
+            } finally {
+                Files.write(file, previous);
+                config.init(module);
+            }
 
-            assertThat(count).isEqualTo(1);
             assertThat(service.getRecipeList()).containsExactly("good");
             assertThat(registered("good").getResult().getType()).isEqualTo(Material.DIAMOND_SWORD);
-            assertThat(Bukkit.getRecipe(new NamespacedKey(UltiRecipeTestHelper.getMockJavaPlugin(),
+            assertThat(Bukkit.getRecipe(new NamespacedKey(Bukkit.getPluginManager().getPlugin("UltiTools"),
                     "ultirecipe_Custom_Sword"))).as("the recipe the edit removed").isNull();
         }
 
         @Test
         @DisplayName("a file that cannot be read again keeps the recipes loaded before, and says so")
         void unreadableFileKeepsWhatWasLoaded() throws Exception {
-            givenRecipesYml(LEGAL_SWORD);
-            service.initRecipes();
-            org.mockito.Mockito.doThrow(new java.io.IOException("disk gone")).when(config).reload();
+            var directory = FrameworkRecipeConfig.moduleDirectory();
+            var file = FrameworkRecipeConfig.file(directory).toPath();
+            byte[] previous = Files.readAllBytes(file);
 
-            int count = service.reloadRecipes();
+            try {
+                // A document made unparseable after startup is not a valid @ConfigOverride value.
+                FrameworkRecipeConfig.write(directory, LEGAL_SWORD);
+                config.init(module);
+                assertThat(service.initRecipes()).isOne();
+                Files.writeString(file, "recipes: [unclosed\n");
+                var error = assertThrows(ConfigurationException.class, config::reload);
+                assertThat(service.reloadRecipes()).isOne();
+                assertThat(warnings()).containsExactly(
+                        "Could not read config/recipes.yml again, so the recipes loaded before are registered again: "
+                                + error.getMessage());
+            } finally {
+                Files.write(file, previous);
+                config.init(module);
+            }
 
-            assertThat(count).isEqualTo(1);
             // the registry key is lower-cased, as every NamespacedKey is
             assertThat(service.getRecipeList()).containsExactly("custom_sword");
-            assertThat(warnings()).anySatisfy(line -> assertThat(line).contains("disk gone"));
         }
     }
 
@@ -1204,9 +1188,9 @@ class RecipeYamlLoadTest {
             assertThat(service.initRecipes()).isEqualTo(1);
             assertThat(warnings()).containsExactly(
                     "Recipe 'missing_letter' not registered: shape letter 'S' has no ingredient");
-            verify(UltiRecipeTestHelper.getMockLogger(), never()).info("Registered recipe: missing_letter");
+            assertThat(log.messages(Level.INFO)).doesNotContain("Registered recipe: missing_letter");
             assertThat(service.getRecipeList()).containsExactly("good");
-            assertThat(Bukkit.getRecipe(new NamespacedKey(UltiRecipeTestHelper.getMockJavaPlugin(),
+            assertThat(Bukkit.getRecipe(new NamespacedKey(Bukkit.getPluginManager().getPlugin("UltiTools"),
                     "ultirecipe_missing_letter"))).isNull();
         }
 
