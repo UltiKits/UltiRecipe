@@ -2,18 +2,15 @@ package com.ultikits.plugins.recipe.commands;
 
 import com.ultikits.plugins.recipe.service.RecipeService;
 import com.ultikits.ultitools.abstracts.ReloadReport;
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.abstracts.command.BaseCommandExecutor;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
 import com.ultikits.ultitools.annotations.command.*;
-import org.bukkit.command.Command;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * Command for managing custom recipes.
@@ -24,8 +21,6 @@ import java.util.stream.Collectors;
  * - /recipe count - Show the number of registered recipes
  * <p>
  * Only registered when recipes are enabled in configuration.
- * <p>
- * 仅在配置中启用配方功能时注册。
  *
  * @author wisdomme
  * @version 1.0.0
@@ -40,17 +35,10 @@ import java.util.stream.Collectors;
 public class RecipeCommand extends BaseCommandExecutor {
 
     @Autowired
-    private UltiToolsPlugin plugin;
+    private Messages messages;
 
     @Autowired
     private RecipeService recipeService;
-
-    /**
-     * Gets the localized string from the plugin's language file.
-     */
-    private String i18n(String key) {
-        return plugin.i18n(key);
-    }
 
     /**
      * List all registered recipes.
@@ -60,15 +48,15 @@ public class RecipeCommand extends BaseCommandExecutor {
         List<String> recipes = recipeService.getRecipeList();
 
         if (recipes == null || recipes.isEmpty()) {
-            sender.sendMessage(i18n("recipe.list.empty"));
+            messages.send(sender, messages.key("recipe.list.empty"));
             return;
         }
 
-        sender.sendMessage(i18n("recipe.list.header"));
+        messages.send(sender, messages.key("recipe.list.header"));
         for (String recipe : recipes) {
-            sender.sendMessage("§7- §f" + recipe);
+            messages.send(sender, messages.key("recipe.list.entry"), Arg.string("recipe", recipe));
         }
-        sender.sendMessage(String.format(i18n("recipe.list.total"), recipes.size()));
+        messages.send(sender, messages.key("recipe.list.total"), Arg.number("count", recipes.size()));
     }
 
     /**
@@ -81,13 +69,13 @@ public class RecipeCommand extends BaseCommandExecutor {
     @CmdMapping(format = "reload")
     public void reloadRecipes(@CmdSender CommandSender sender) {
         ReloadReport report = new ReloadReport();
-        int count = recipeService.reloadRecipes(report);
+        int count = recipeService.reloadRecipes(report, sender);
         if (report.isPartial()) {
-            sender.sendMessage(String.format(i18n("recipe.reload.partial"), count,
-                    String.join("; ", report.getPartialReasons())));
+            messages.send(sender, messages.key("recipe.reload.partial"), Arg.number("count", count),
+                    Arg.string("reason", String.join("; ", report.getPartialReasons())));
             return;
         }
-        sender.sendMessage(String.format(i18n("recipe.reload.success"), count));
+        messages.send(sender, messages.key("recipe.reload.success"), Arg.number("count", count));
     }
 
     /**
@@ -96,24 +84,14 @@ public class RecipeCommand extends BaseCommandExecutor {
     @CmdMapping(format = "count")
     public void showCount(@CmdSender CommandSender sender) {
         int count = recipeService.getRecipeCount();
-        sender.sendMessage(String.format(i18n("recipe.count.current"), count));
+        messages.send(sender, messages.key("recipe.count.current"), Arg.number("count", count));
     }
 
     @Override
     protected void handleHelp(CommandSender sender) {
-        sender.sendMessage(i18n("recipe.help.header"));
-        sender.sendMessage(i18n("recipe.help.list"));
-        sender.sendMessage(i18n("recipe.help.reload"));
-        sender.sendMessage(i18n("recipe.help.count"));
-    }
-
-    @Override
-    protected List<String> suggest(Player player, Command command, String[] args) {
-        if (args.length == 1) {
-            return Arrays.asList("list", "reload", "count").stream()
-                    .filter(s -> s.toLowerCase().startsWith(args[0].toLowerCase()))
-                    .collect(Collectors.toList());
-        }
-        return super.suggest(player, command, args);
+        messages.send(sender, messages.key("recipe.help.header"));
+        messages.send(sender, messages.key("recipe.help.list"));
+        messages.send(sender, messages.key("recipe.help.reload"));
+        messages.send(sender, messages.key("recipe.help.count"));
     }
 }

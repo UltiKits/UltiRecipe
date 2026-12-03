@@ -7,7 +7,8 @@ import com.ultikits.plugins.recipe.service.RecipeService;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 
-import org.bukkit.command.Command;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.*;
@@ -27,17 +28,20 @@ class RecipeCommandTest {
     private CommandSender sender;
     private Player player;
 
+    private static String plain(Component component) {
+        return component == null ? "" : PlainTextComponentSerializer.plainText().serialize(component);
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         UltiRecipeTestHelper.setUp();
         // These assertions quote the Chinese text: answer from the real zh catalogue.
-        when(UltiRecipeTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
 
         service = mock(RecipeService.class);
         command = new RecipeCommand();
 
         // Inject dependencies via reflection
-        UltiRecipeTestHelper.setField(command, "plugin", UltiRecipeTestHelper.getMockPlugin());
+        UltiRecipeTestHelper.setField(command, "messages", new CatalogueText("zh"));
         UltiRecipeTestHelper.setField(command, "recipeService", service);
 
         sender = UltiRecipeTestHelper.createMockSender("TestSender");
@@ -62,7 +66,7 @@ class RecipeCommandTest {
 
             command.listRecipes(sender);
 
-            verify(sender).sendMessage(contains("没有已注册的配方"));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("没有已注册的配方")));
         }
 
         @Test
@@ -73,12 +77,12 @@ class RecipeCommandTest {
 
             command.listRecipes(sender);
 
-            verify(sender).sendMessage(contains("已注册的配方"));
-            verify(sender).sendMessage(contains("custom_diamond"));
-            verify(sender).sendMessage(contains("golden_egg"));
-            verify(sender).sendMessage(contains("magic_sword"));
-            verify(sender).sendMessage(contains("共"));
-            verify(sender).sendMessage(contains("3"));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("已注册的配方")));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("custom_diamond")));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("golden_egg")));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("magic_sword")));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("共")));
+            verify(sender).sendMessage(argThat((Component message) -> plain(message).contains("3")));
         }
 
         @Test
@@ -89,10 +93,10 @@ class RecipeCommandTest {
 
             command.listRecipes(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender, atLeast(1)).sendMessage(captor.capture());
 
-            boolean hasCount = captor.getAllValues().stream()
+            boolean hasCount = captor.getAllValues().stream().map(RecipeCommandTest::plain)
                     .anyMatch(msg -> msg.contains("2") && msg.contains("个配方"));
             assertThat(hasCount).isTrue();
         }
@@ -107,15 +111,15 @@ class RecipeCommandTest {
         @Test
         @DisplayName("Should reload recipes and display count")
         void reloadSuccess() {
-            when(service.reloadRecipes(any(ReloadReport.class))).thenReturn(10);
+            when(service.reloadRecipes(any(ReloadReport.class), eq(sender))).thenReturn(10);
 
             command.reloadRecipes(sender);
 
-            verify(service).reloadRecipes(any(ReloadReport.class));
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            verify(service).reloadRecipes(any(ReloadReport.class), eq(sender));
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
 
-            String message = captor.getValue();
+            String message = plain(captor.getValue());
             assertThat(message).contains("配方已重载");
             assertThat(message).contains("10");
         }
@@ -123,28 +127,28 @@ class RecipeCommandTest {
         @Test
         @DisplayName("Should handle zero recipes after reload")
         void reloadZero() {
-            when(service.reloadRecipes(any(ReloadReport.class))).thenReturn(0);
+            when(service.reloadRecipes(any(ReloadReport.class), eq(sender))).thenReturn(0);
 
             command.reloadRecipes(sender);
 
-            verify(service).reloadRecipes(any(ReloadReport.class));
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            verify(service).reloadRecipes(any(ReloadReport.class), eq(sender));
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
 
-            assertThat(captor.getValue()).contains("0");
+            assertThat(plain(captor.getValue())).contains("0");
         }
 
         @Test
         @DisplayName("Should handle large recipe count")
         void reloadLarge() {
-            when(service.reloadRecipes(any(ReloadReport.class))).thenReturn(999);
+            when(service.reloadRecipes(any(ReloadReport.class), eq(sender))).thenReturn(999);
 
             command.reloadRecipes(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
 
-            assertThat(captor.getValue()).contains("999");
+            assertThat(plain(captor.getValue())).contains("999");
         }
 
         /**
@@ -155,16 +159,16 @@ class RecipeCommandTest {
         @Test
         @DisplayName("a failed re-read is replied as a partial reload with its reason, not as success (#33)")
         void failedReReadIsRepliedAsPartial() {
-            when(service.reloadRecipes(any(ReloadReport.class))).thenAnswer(invocation -> {
+            when(service.reloadRecipes(any(ReloadReport.class), eq(sender))).thenAnswer(invocation -> {
                 invocation.getArgument(0, ReloadReport.class).partial("why it failed");
                 return 3;
             });
 
             command.reloadRecipes(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
-            assertThat(captor.getValue()).contains("why it failed").contains("3")
+            assertThat(plain(captor.getValue())).contains("why it failed").contains("3")
                     .doesNotContain("配方已重载！");
         }
 
@@ -176,15 +180,16 @@ class RecipeCommandTest {
             ConfigurationException failure = new ConfigurationException("Cannot load config/recipes.yml: AccessDeniedException");
             doThrow(failure).when(config).reload();
             UltiRecipeTestHelper.setField(real, "plugin", UltiRecipeTestHelper.getMockPlugin());
+            UltiRecipeTestHelper.setField(real, "messages", new CatalogueText("zh"));
             UltiRecipeTestHelper.setField(real, "config", config);
             UltiRecipeTestHelper.setField(real, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
             UltiRecipeTestHelper.setField(command, "recipeService", real);
 
             command.reloadRecipes(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
-            assertThat(captor.getValue()).contains("config/recipes.yml").contains(failure.getMessage())
+            assertThat(plain(captor.getValue())).contains("config/recipes.yml").contains(failure.getMessage())
                     .doesNotContain("配方已重载！");
         }
     }
@@ -203,10 +208,10 @@ class RecipeCommandTest {
             command.showCount(sender);
 
             verify(service).getRecipeCount();
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
 
-            String message = captor.getValue();
+            String message = plain(captor.getValue());
             assertThat(message).contains("5");
             assertThat(message).contains("个配方");
         }
@@ -218,10 +223,10 @@ class RecipeCommandTest {
 
             command.showCount(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
 
-            assertThat(captor.getValue()).contains("0");
+            assertThat(plain(captor.getValue())).contains("0");
         }
 
         @Test
@@ -231,10 +236,10 @@ class RecipeCommandTest {
 
             command.showCount(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender).sendMessage(captor.capture());
 
-            assertThat(captor.getValue()).contains("已注册");
+            assertThat(plain(captor.getValue())).contains("已注册");
         }
     }
 
@@ -249,10 +254,10 @@ class RecipeCommandTest {
         void showHelp() {
             command.handleHelp(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender, atLeast(4)).sendMessage(captor.capture());
 
-            List<String> messages = captor.getAllValues();
+            List<String> messages = captor.getAllValues().stream().map(RecipeCommandTest::plain).toList();
             assertThat(messages).anyMatch(msg -> msg.contains("UltiRecipe"));
             assertThat(messages).anyMatch(msg -> msg.contains("/recipe list"));
             assertThat(messages).anyMatch(msg -> msg.contains("/recipe reload"));
@@ -264,99 +269,13 @@ class RecipeCommandTest {
         void includeDescriptions() {
             command.handleHelp(sender);
 
-            ArgumentCaptor<String> captor = ArgumentCaptor.forClass(String.class);
+            ArgumentCaptor<Component> captor = ArgumentCaptor.forClass(Component.class);
             verify(sender, atLeast(4)).sendMessage(captor.capture());
 
-            List<String> messages = captor.getAllValues();
+            List<String> messages = captor.getAllValues().stream().map(RecipeCommandTest::plain).toList();
             assertThat(messages).anyMatch(msg -> msg.contains("列出所有配方"));
             assertThat(messages).anyMatch(msg -> msg.contains("重载配方配置"));
             assertThat(messages).anyMatch(msg -> msg.contains("显示配方数量"));
-        }
-    }
-
-    // ==================== suggest (tab completion) ====================
-
-    @Nested
-    @DisplayName("Tab Completion")
-    class TabCompletion {
-
-        @Test
-        @DisplayName("Should suggest all subcommands for empty arg")
-        void suggestAll() {
-            Command cmd = mock(Command.class);
-            String[] args = {""};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            assertThat(suggestions).containsExactlyInAnyOrder("list", "reload", "count");
-        }
-
-        @Test
-        @DisplayName("Should filter suggestions based on partial input")
-        void filterSuggestions() {
-            Command cmd = mock(Command.class);
-            String[] args = {"re"};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            assertThat(suggestions).containsExactly("reload");
-            assertThat(suggestions).doesNotContain("list", "count");
-        }
-
-        @Test
-        @DisplayName("Should handle exact match")
-        void exactMatch() {
-            Command cmd = mock(Command.class);
-            String[] args = {"list"};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            assertThat(suggestions).containsExactly("list");
-        }
-
-        @Test
-        @DisplayName("Should be case insensitive")
-        void caseInsensitive() {
-            Command cmd = mock(Command.class);
-            String[] args = {"LI"};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            assertThat(suggestions).containsExactly("list");
-        }
-
-        @Test
-        @DisplayName("Should return empty list for no matches")
-        void noMatches() {
-            Command cmd = mock(Command.class);
-            String[] args = {"xyz"};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            assertThat(suggestions).isEmpty();
-        }
-
-        @Test
-        @DisplayName("Should not suggest for second argument")
-        void noSecondArg() {
-            Command cmd = mock(Command.class);
-            String[] args = {"list", "extra"};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            // Should delegate to super.suggest() which returns null or empty
-            assertThat(suggestions).isNullOrEmpty();
-        }
-
-        @Test
-        @DisplayName("Should suggest count when prefix matches")
-        void suggestCount() {
-            Command cmd = mock(Command.class);
-            String[] args = {"co"};
-
-            List<String> suggestions = command.suggest(player, cmd, args);
-
-            assertThat(suggestions).containsExactly("count");
         }
     }
 
@@ -370,7 +289,7 @@ class RecipeCommandTest {
         @DisplayName("Should handle multiple commands in sequence")
         void multipleCommands() {
             when(service.getRecipeList()).thenReturn(Arrays.asList("recipe1"));
-            when(service.reloadRecipes(any(ReloadReport.class))).thenReturn(2);
+            when(service.reloadRecipes(any(ReloadReport.class), eq(sender))).thenReturn(2);
             when(service.getRecipeCount()).thenReturn(2);
 
             command.listRecipes(sender);
@@ -378,9 +297,9 @@ class RecipeCommandTest {
             command.showCount(sender);
 
             verify(service).getRecipeList();
-            verify(service).reloadRecipes(any(ReloadReport.class));
+            verify(service).reloadRecipes(any(ReloadReport.class), eq(sender));
             verify(service).getRecipeCount();
-            verify(sender, atLeast(3)).sendMessage(anyString());
+            verify(sender, atLeast(3)).sendMessage(any(Component.class));
         }
 
         @Test
@@ -392,8 +311,8 @@ class RecipeCommandTest {
             command.showCount(player);
 
             verify(service, times(2)).getRecipeCount();
-            verify(sender).sendMessage(anyString());
-            verify(player).sendMessage(anyString());
+            verify(sender).sendMessage(any(Component.class));
+            verify(player).sendMessage(any(Component.class));
         }
 
         @Test
@@ -426,11 +345,11 @@ class RecipeCommandTest {
         @Test
         @DisplayName("reload should call reloadRecipes exactly once")
         void reloadCallsOnce() {
-            when(service.reloadRecipes(any(ReloadReport.class))).thenReturn(0);
+            when(service.reloadRecipes(any(ReloadReport.class), eq(sender))).thenReturn(0);
 
             command.reloadRecipes(sender);
 
-            verify(service, times(1)).reloadRecipes(any(ReloadReport.class));
+            verify(service, times(1)).reloadRecipes(any(ReloadReport.class), eq(sender));
         }
 
         @Test

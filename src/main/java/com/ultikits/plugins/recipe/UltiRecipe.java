@@ -1,9 +1,13 @@
 package com.ultikits.plugins.recipe;
 
 import com.ultikits.plugins.recipe.service.RecipeService;
+import com.ultikits.plugins.recipe.text.RecipeMessages;
 import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.Messages;
 
 /**
  * UltiRecipe - Custom recipe management plugin for Minecraft servers.
@@ -24,16 +28,19 @@ import com.ultikits.ultitools.annotations.UltiToolsModule;
 @UltiToolsModule(scanBasePackages = {"com.ultikits.plugins.recipe"})
 public class UltiRecipe extends UltiToolsPlugin {
 
+    @Autowired
+    private Messages messages;
+
     @Override
     public boolean registerSelf() {
         // Initialize recipe service
         RecipeService recipeService = getContext().getBean(RecipeService.class);
         if (recipeService != null) {
             int count = recipeService.initRecipes();
-            getLogger().info(String.format(i18n("recipe.log.registered_count"), count));
+            getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered_count", Arg.number("count", count)));
         }
 
-        getLogger().info(i18n("recipe.log.enabled"));
+        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.enabled"));
         return true;
     }
 
@@ -45,7 +52,7 @@ public class UltiRecipe extends UltiToolsPlugin {
             recipeService.removeRecipes();
         }
 
-        getLogger().info(i18n("recipe.log.disabled"));
+        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.disabled"));
     }
 
     /**
@@ -58,7 +65,7 @@ public class UltiRecipe extends UltiToolsPlugin {
         RecipeService recipeService = getContext().getBean(RecipeService.class);
         if (recipeService != null) {
             int count = recipeService.reloadRecipes(report);
-            getLogger().info(String.format(i18n("recipe.log.reloaded_count"), count));
+            getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.reloaded_count", Arg.number("count", count)));
         }
     }
 }

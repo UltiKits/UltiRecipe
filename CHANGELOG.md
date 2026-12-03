@@ -5,6 +5,20 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [3.0.0] (unreleased)
+
+### Changed
+
+- Requires UltiTools-API 7.1.0 or later (`api-version: 710`). The framework runs on Paper 26.3 and Java 25.
+- `/recipe` and `/ultirecipe` use the framework's Brigadier command tree. Player replies follow the client locale in automatic mode; logs and configuration comments follow the server fallback locale.
+- Configuration still accepts `&` colors for item names and lore. Recipe inputs and outputs must resolve to items and cannot be air.
+
+### Upgrade from 6.x
+
+1. Back up the server, including old JARs, configuration and data. The 6.x framework cannot read item data written by 7.x.
+2. Upgrade the framework, replace the UltiRecipe JAR and restart the server. Keep `config/recipes.yml` as-is.
+3. Move customized `lang/` entries by hand using the [message key table](docs/migration-6x-to-7x.md). Convert them to MiniMessage in `plugins/UltiTools/pluginConfig/UltiRecipe/messages/<locale>.yml`, then run `/ul reload UltiRecipe`.
+
 ## [2.0.0] - 2026-10-21
 
 ### Changed

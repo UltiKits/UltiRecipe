@@ -4,7 +4,10 @@ import com.ultikits.plugins.recipe.i18n.CatalogueText;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import com.ultikits.plugins.recipe.UltiRecipe;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import org.junit.jupiter.api.BeforeEach;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -21,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 注释从语言文件取：英文服务器写入英文注释，中文服务器写入中文注释；升级时只改注释，不改值。
  */
 @DisplayName("recipes.yml writes its comments in the server's language (#31)")
+@UltiToolsTest(UltiRecipe.class)
 class RecipeConfigCommentsTest {
 
     /**
@@ -35,8 +39,15 @@ class RecipeConfigCommentsTest {
             {"recipes", "recipe.config.recipes.recipes", "\u81ea\u5b9a\u4e49\u914d\u65b9\u5217\u8868",
                     "List of custom recipes"}};
 
-    @TempDir
-    Path tempDir;
+    @Autowired
+    private UltiRecipe module;
+
+    private Path tempDir;
+
+    @BeforeEach
+    void makeFixtureDirectory() throws java.io.IOException {
+        tempDir = FrameworkRecipeConfig.fixtureDirectory();
+    }
 
     /** The comment line directly above {@code key:} in the file text, without its leading {@code # }. */
     private static String commentAbove(String text, String key) {
@@ -53,7 +64,7 @@ class RecipeConfigCommentsTest {
     @Test
     @DisplayName("a fresh install under language: en writes the English comment above both keys")
     void freshInstallWritesEnglishComments() throws IOException {
-        FrameworkRecipeConfig.load(tempDir, "en");
+        FrameworkRecipeConfig.load(tempDir, "en", module);
 
         String text = FrameworkRecipeConfig.read(tempDir);
         for (String[] key : KEYS) {
@@ -66,7 +77,7 @@ class RecipeConfigCommentsTest {
     @Test
     @DisplayName("a fresh install under language: zh writes the Chinese comment above both keys, the text master wrote")
     void freshInstallWritesChineseComments() throws IOException {
-        FrameworkRecipeConfig.load(tempDir, "zh");
+        FrameworkRecipeConfig.load(tempDir, "zh", module);
 
         String text = FrameworkRecipeConfig.read(tempDir);
         for (String[] key : KEYS) {
@@ -80,7 +91,7 @@ class RecipeConfigCommentsTest {
     void upgradeSwitchesTheCommentsAndKeepsTheValues() throws IOException {
         FrameworkRecipeConfig.write(tempDir, RecipeConfigFrameworkLoadTest.MASTER_FILE.replace("enabled: true", "enabled: false"));
 
-        RecipeConfig first = FrameworkRecipeConfig.load(tempDir, "en");
+        RecipeConfig first = FrameworkRecipeConfig.load(tempDir, "en", module);
 
         String afterFirst = FrameworkRecipeConfig.read(tempDir);
         for (String[] key : KEYS) {
@@ -95,7 +106,7 @@ class RecipeConfigCommentsTest {
                         .replace("# " + KEYS[0][2], "# " + KEYS[0][3])
                         .replace("# " + KEYS[1][2], "# " + KEYS[1][3]));
 
-        RecipeConfig second = FrameworkRecipeConfig.load(tempDir, "en");
+        RecipeConfig second = FrameworkRecipeConfig.load(tempDir, "en", module);
 
         assertThat(FrameworkRecipeConfig.read(tempDir)).as("the second start").isEqualTo(afterFirst);
         assertThat(second.getRecipes()).isEqualTo(first.getRecipes());

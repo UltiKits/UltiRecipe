@@ -4,7 +4,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -29,21 +28,14 @@ class RecipeProblemKeysTest {
     void everyKindHasItsOwnKey() throws Exception {
         Class<?> problem = Class.forName(PROBLEM);
         Class<?> kind = Class.forName(PROBLEM + "$Kind");
-        Class<?> text = Class.forName(PROBLEM + "$Text");
         Method of = problem.getDeclaredMethod("of", kind, Object[].class);
-        of.setAccessible(true); // NOPMD - package-private factory, reached from the test package
-        Method render = problem.getMethod("render", text);
-        final Set<String> asked = new TreeSet<>();
-        Object lookup = Proxy.newProxyInstance(text.getClassLoader(), new Class<?>[]{text}, (proxy, method, args) -> {
-            asked.add((String) args[0]);
-            return (String) args[0];
-        });
+        of.setAccessible(true);
+        Method message = problem.getMethod("message", com.ultikits.ultitools.text.Messages.class);
         Set<String> rendered = new TreeSet<>();
-        for (Object k : kind.getEnumConstants()) {
-            asked.clear();
-            Object p = of.invoke(null, k, new Object[]{new Object[]{"a", "b", "c", "d"}});
-            rendered.add((String) render.invoke(p, lookup));
-            assertThat(asked).as("keys looked up for " + k).hasSize(1);
+        for (Object reasonKind : kind.getEnumConstants()) {
+            Object reason = of.invoke(null, reasonKind, new Object[]{"a", "b", "c", "d"});
+            var translated = (com.ultikits.ultitools.text.Text.Translated) message.invoke(reason, new CatalogueText("en"));
+            assertThat(rendered.add(translated.key().path())).as("distinct key for %s", reasonKind).isTrue();
         }
         assertThat(rendered).hasSize(kind.getEnumConstants().length);
         for (String code : new String[]{"en", "zh"}) {
@@ -53,7 +45,7 @@ class RecipeProblemKeysTest {
                     reasonKeys.add(e.getKey());
                 }
             }
-            assertThat(reasonKeys).as("lang/" + code + ".json reason keys").isEqualTo(rendered);
+            assertThat(reasonKeys).as("messages/" + code + ".yml reason keys").isEqualTo(rendered);
         }
     }
 }

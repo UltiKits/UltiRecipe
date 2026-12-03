@@ -1,52 +1,82 @@
 package com.ultikits.plugins.recipe.i18n;
 
-import com.ultikits.plugins.recipe.i18n.UltiRecipeLanguageCatalogueTest.Catalogue;
-import com.ultikits.ultitools.entities.Language;
+import com.ultikits.ultitools.text.Arg;
+import com.ultikits.ultitools.text.MessageKey;
+import com.ultikits.ultitools.text.Messages;
+import com.ultikits.ultitools.text.Text;
+import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
 
-import org.mockito.stubbing.Answer;
-
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
-/**
- * Test support: answers the module's {@code i18n} from the catalogues this module really ships.
- * <p>
- * The catalogues are read exactly as the language guard reads them
- * ({@link UltiRecipeLanguageCatalogueTest#loadModuleCatalogues()}: the framework's own {@link Language},
- * from the module's code source), so a test that uses this sees the text an operator sees, in the
- * language it names, and a key missing from that catalogue renders as the key itself, as it does on
- * a server.
- */
-public final class CatalogueText {
+/** A catalogue-backed test double for isolated service and command tests. */
+public final class CatalogueText implements Messages {
+    private final Locale locale;
 
-    private CatalogueText() {
+    public CatalogueText(String code) {
+        locale = Locale.forLanguageTag(code);
     }
 
-    /** The catalogue for {@code code} ({@code "en"} or {@code "zh"}) as a key-to-text map. */
     public static Map<String, String> entries(String code) {
         try {
-            for (Catalogue c : UltiRecipeLanguageCatalogueTest.loadModuleCatalogues()) {
-                if (c.code.equals(code)) {
-                    return c.entries;
-                }
-            }
-        } catch (Exception e) {
-            throw new IllegalStateException("cannot read the module's catalogues", e);
+            return UltiRecipeLanguageCatalogueTest.loadModuleCatalogues().stream()
+                    .filter(catalogue -> catalogue.code.equals(code)).findFirst().orElseThrow().entries;
+        } catch (Exception failure) {
+            throw new IllegalArgumentException("Cannot read module catalogue for " + code, failure);
         }
-        throw new IllegalArgumentException("no catalogue for language " + code);
     }
 
-    /** The text {@code key} has in {@code code}'s catalogue; fails loudly when the key is missing. */
-    public static String text(String code, String key) {
-        String text = entries(code).get(key);
-        if (text == null) {
-            throw new AssertionError("lang/" + code + " has no key " + key);
-        }
-        return text;
+    @Override
+    public String namespace() {
+        return "ultirecipe";
     }
 
-    /** A Mockito answer for {@code i18n(key)} (or {@code i18n(code, key)}) backed by {@code code}'s catalogue. */
-    public static Answer<String> answer(String code) {
-        final Language language = new Language(entries(code));
-        return inv -> language.getLocalizedText(inv.<String>getArgument(inv.getArguments().length - 1));
+    @Override
+    public MessageKey key(String path) {
+        return MessageKey.of(namespace(), path);
+    }
+
+    @Override
+    public Component render(Text text, Locale language) {
+        if (text instanceof Text.Literal literal) return literal.component();
+        var translated = (Text.Translated) text;
+        String path = translated.key().path();
+        String template = entries(language.getLanguage()).get(path);
+        if (template == null) throw new AssertionError("No template for " + path + " in " + language);
+        var placeholders = TagResolver.builder();
+        for (Arg argument : translated.args()) {
+            placeholders.resolver(switch (argument) {
+                case Arg.Unparsed unparsed -> Placeholder.unparsed(unparsed.name(), unparsed.value());
+                case Arg.Numeric numeric -> Placeholder.unparsed(numeric.name(), numeric.value().toString());
+                case Arg.Localized nested -> Placeholder.component(nested.name(), render(nested.value(), language));
+                default -> throw new AssertionError("Unsupported argument: " + argument);
+            });
+        }
+        return MiniMessage.miniMessage().deserialize(template, placeholders.build());
+    }
+
+    @Override
+    public Component render(Text text, Audience viewer) {
+        return render(text, locale);
+    }
+
+    @Override
+    public void forEachRecipient(Audience audience, Text text, BiConsumer<? super Audience, ? super Component> consumer) {
+        consumer.accept(audience, render(text, locale));
+    }
+
+    @Override
+    public Component shared(Text text) {
+        return render(text, locale);
+    }
+
+    @Override
+    public boolean isDefined(MessageKey key, Locale language) {
+        return entries(language.getLanguage()).containsKey(key.path());
     }
 }

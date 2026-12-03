@@ -1,6 +1,7 @@
 package com.ultikits.plugins.recipe.service;
 
 import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
+import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.plugins.recipe.config.FrameworkRecipeConfig;
 import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.ultitools.annotations.ConfigEntry;
@@ -121,6 +122,7 @@ class RecipeYamlLoadTest {
         config = UltiRecipeTestHelper.createDefaultConfig();
         service = new RecipeService();
         UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
+        UltiRecipeTestHelper.setField(service, "messages", new CatalogueText("en"));
         UltiRecipeTestHelper.setField(service, "config", config);
         UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
     }

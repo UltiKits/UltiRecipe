@@ -2,6 +2,7 @@ package com.ultikits.plugins.recipe.config;
 
 import com.ultikits.plugins.recipe.UltiRecipe;
 import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
+import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.plugins.recipe.service.RecipeService;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
@@ -66,6 +67,7 @@ class RecipeExampleResourceTest {
         try {
             RecipeService service = new RecipeService();
             UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
+            UltiRecipeTestHelper.setField(service, "messages", new CatalogueText("en"));
             UltiRecipeTestHelper.setField(service, "config", config);
             UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
 

@@ -1,11 +1,12 @@
 package com.ultikits.plugins.recipe.config;
 
 import com.ultikits.plugins.recipe.UltiRecipe;
-import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.UltiToolsModule;
 import com.ultikits.ultitools.config.convert.ConverterRegistry;
 
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.mockito.Answers;
 import org.mockito.Mockito;
 
@@ -77,9 +78,6 @@ public final class FrameworkRecipeConfig {
             if ("getConfigFile".equals(name)) {
                 return new File(dir.toFile(), invocation.<String>getArgument(0));
             }
-            if ("i18n".equals(name)) {
-                return CatalogueText.answer(language).answer(invocation);
-            }
             if ("getPluginName".equals(name)) {
                 return "UltiRecipe";
             }
@@ -110,4 +108,25 @@ public final class FrameworkRecipeConfig {
         config.init(plugin);
         return config;
     }
+
+    private static JavaPlugin framework() {
+        return (JavaPlugin) Bukkit.getPluginManager().getPlugin("UltiTools");
+    }
+
+    private static Path moduleDirectory() {
+        return framework().getDataFolder().toPath().resolve("pluginConfig/UltiRecipe");
+    }
+
+    public static Path fixtureDirectory() throws IOException {
+        return Files.createTempDirectory(moduleDirectory(), "test-config-");
+    }
+
+    public static RecipeConfig load(Path dir, String language, UltiRecipe module) throws IOException {
+        framework().getConfig().set("fallback-language", language);
+        String path = moduleDirectory().relativize(file(dir).toPath()).toString();
+        var config = new RecipeConfig(path);
+        config.init(module);
+        return config;
+    }
+
 }

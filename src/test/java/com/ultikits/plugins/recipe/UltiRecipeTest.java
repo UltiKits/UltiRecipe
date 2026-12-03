@@ -30,7 +30,7 @@ class UltiRecipeTest {
             when(plugin.getContext()).thenReturn(context);
             when(context.getBean(RecipeService.class)).thenReturn(service);
             when(service.initRecipes()).thenReturn(5);
-            when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
+            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
             when(plugin.registerSelf()).thenCallRealMethod();
 
             boolean result = plugin.registerSelf();
@@ -52,7 +52,7 @@ class UltiRecipeTest {
             when(plugin.getLogger()).thenReturn(logger);
             when(plugin.getContext()).thenReturn(context);
             when(context.getBean(RecipeService.class)).thenReturn(service);
-            when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
+            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
             doCallRealMethod().when(plugin).onUnregister();
 
             plugin.onUnregister();
@@ -71,7 +71,7 @@ class UltiRecipeTest {
             when(plugin.getLogger()).thenReturn(logger);
             when(plugin.getContext()).thenReturn(context);
             when(context.getBean(RecipeService.class)).thenReturn(null);
-            when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
+            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
             doCallRealMethod().when(plugin).onUnregister();
 
             // Should not throw exception
@@ -101,7 +101,7 @@ class UltiRecipeTest {
             when(plugin.getContext()).thenReturn(context);
             when(context.getBean(RecipeService.class)).thenReturn(service);
             when(service.initRecipes()).thenReturn(0);
-            when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
+            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
             when(plugin.registerSelf()).thenCallRealMethod();
 
             boolean result = plugin.registerSelf();
@@ -118,7 +118,7 @@ class UltiRecipeTest {
 
             when(plugin.getLogger()).thenReturn(logger);
             when(plugin.getContext()).thenReturn(null);
-            when(plugin.i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
+            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
             when(plugin.registerSelf()).thenCallRealMethod();
 
             // Should throw NPE when trying to get bean from null context

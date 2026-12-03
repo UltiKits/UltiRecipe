@@ -66,12 +66,11 @@ class UltiRecipePartialReloadTest {
             if ("getLogger".equals(name)) {
                 return logger;
             }
-            if ("i18n".equals(name)) {
-                return CatalogueText.answer("en").answer(invocation);
-            }
             return Answers.RETURNS_DEFAULTS.answer(invocation);
         });
+        UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("en"));
         RecipeService service = new RecipeService();
+        UltiRecipeTestHelper.setField(service, "messages", new CatalogueText("en"));
         UltiRecipeTestHelper.setField(service, "plugin", plugin);
         UltiRecipeTestHelper.setField(service, "config", config);
         UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());

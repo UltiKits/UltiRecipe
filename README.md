@@ -2,7 +2,7 @@
 
 **Minecraft 服务器自定义配方插件** - 通过 YAML 配置轻松创建自定义合成配方，无需编写代码。
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-6.3.0%2B-blue.svg)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue.svg)](https://github.com/UltiKits/UltiTools-Reborn)
 
 ## ✨ 功能特性
 
@@ -23,17 +23,24 @@
 
 ### 🔒 兼容性
 
-- **UltiTools 生态** - 完美集成 UltiTools-API 6.3.0+ 框架
-- **原版材料** - 支持所有 Minecraft 原版材料作为配方材料
+- **UltiTools 生态** - 支持 UltiTools-API 7.1.0 或更高版本
+- **原版物品** - 配方原料和产物必须是原版物品；空气和没有对应物品的方块不能用于配方
 
 ## 📦 安装
 
-1. 确保已安装 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 6.3.0 或更高版本。本模块声明 `api-version: 630`，
+1. 确保已安装 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本。本模块声明 `api-version: 710`，
    更早的框架会拒绝加载它
 2. 下载最新版本的 UltiRecipe
 3. 将 JAR 文件放入 `plugins/UltiTools/plugins/` 目录
-4. 重启服务器（`/ul reload` 只重载配置，不会加载新的模块 JAR）
+4. 重启服务器（`/ul reload` 重载配置和文案，不会加载新的模块 JAR）
 5. 编辑 `plugins/UltiTools/pluginConfig/UltiRecipe/config/recipes.yml` 添加自定义配方
+
+### 从 6.x 升级
+
+先备份服务器配置、模块 JAR 和数据，再升级 UltiTools-API、替换 UltiRecipe JAR 并重启。配方文件不需要迁移；
+物品名称和 lore 仍支持 `&` 颜色码。旧 `lang/` 的自定义文案不会自动导入：按[旧文案对照表](docs/migration-6x-to-7x.md)
+将自定义条目改成 MiniMessage、填入 `plugins/UltiTools/pluginConfig/UltiRecipe/messages/<locale>.yml`，然后执行 `/ul reload UltiRecipe`。
+默认按玩家客户端语言发送命令回复，控制台使用框架的 `fallback-language`。
 
 ## 🎮 命令
 
@@ -172,9 +179,9 @@ UltiRecipe/
     │       └── RecipeCommand.java  # 命令
     └── resources/
         ├── plugin.yml
-        └── lang/
-            ├── zh.json             # 中文语言文件
-            └── en.json             # 英文语言文件
+        └── messages/
+            ├── zh.yml              # 中文语言文件
+            └── en.yml              # 英文语言文件
 ```
 
 ## 📄 许可证

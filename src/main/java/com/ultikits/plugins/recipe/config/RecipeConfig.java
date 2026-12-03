@@ -28,9 +28,9 @@ import lombok.Setter;
  *     output:
  *       material: DIAMOND_SWORD
  *       amount: 1
- *       name: "&b&l神圣之剑"
+ *       name: "&b&lSacred Sword"
  *       lore:
- *         - "&7一把强大的剑"
+ *         - "&7A powerful sword"
  *     shape:
  *       - " D "
  *       - " D "
@@ -219,15 +219,11 @@ public class RecipeConfig extends AbstractConfigEntity {
          * @return the violation, naming the operator's own {@code output.<sub-key>} path, or
          *         {@code null} if every declared constraint is satisfied
          */
-        @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-        // Reads this class's own private fields reflectively, which is the point: naming them
-        // one by one is what lets a later field be added with a constraint that nothing reads.
         public RecipeProblem findConstraintViolation() {
             for (Field field : OutputItem.class.getDeclaredFields()) {
                 if (field.isSynthetic() || Modifier.isStatic(field.getModifiers())) {
                     continue;
                 }
-                field.setAccessible(true);
                 Object value;
                 try {
                     value = field.get(this);

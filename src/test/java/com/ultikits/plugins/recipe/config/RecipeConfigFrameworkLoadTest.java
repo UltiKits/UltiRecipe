@@ -1,10 +1,12 @@
 package com.ultikits.plugins.recipe.config;
 
-import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import com.ultikits.plugins.recipe.UltiRecipe;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import org.junit.jupiter.api.BeforeEach;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,7 +15,6 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 
 /**
  * UltiRecipe loads on UltiTools-API 6.3.0 (UltiKits/UltiRecipe#32).
@@ -27,7 +28,8 @@ import static org.assertj.core.api.Assertions.assertThatCode;
  * UltiRecipe 在 6.3.0 框架上能加载：配方表注册了转换器，配方以 {@code RecipeDefinition} 的形式读出，
  * 未改动的配方文件启动后一字节不变。
  */
-@DisplayName("RecipeConfig loads through the 6.3.0 configuration layer (#32)")
+@DisplayName("RecipeConfig loads through the 7.1.0 configuration layer (#32)")
+@UltiToolsTest(UltiRecipe.class)
 class RecipeConfigFrameworkLoadTest {
 
     /**
@@ -64,15 +66,20 @@ class RecipeConfigFrameworkLoadTest {
             + "    ingredients:\n"
             + "      x: COAL\n";
 
-    @TempDir
-    Path tempDir;
+    @Autowired
+    private UltiRecipe module;
+
+    private Path tempDir;
+
+    @BeforeEach
+    void makeFixtureDirectory() throws java.io.IOException {
+        tempDir = FrameworkRecipeConfig.fixtureDirectory();
+    }
 
     @Test
     @DisplayName("the module's config entities pass the framework's load-time type check")
     void moduleIsNotRefusedAtLoad() {
-        UltiToolsPlugin plugin = FrameworkRecipeConfig.plugin(tempDir, "en");
-
-        assertThatCode(() -> FrameworkRecipeConfig.prepare(plugin)).doesNotThrowAnyException();
+        assertThat(module.getConfig(RecipeConfig.class)).isNotNull();
     }
 
     @Test
@@ -80,7 +87,7 @@ class RecipeConfigFrameworkLoadTest {
     void recipesLoadAsTypedDefinitions() throws Exception {
         FrameworkRecipeConfig.write(tempDir, MASTER_FILE);
 
-        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "zh");
+        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "zh", module);
 
         assertThat(config.isEnabled()).isTrue();
         assertThat(config.getRecipes()).containsOnlyKeys("custom_sword", "coal_block");
@@ -110,13 +117,13 @@ class RecipeConfigFrameworkLoadTest {
         FileTime before = FileTime.fromMillis(Files.getLastModifiedTime(file).toMillis() - 10_000L);
         Files.setLastModifiedTime(file, before);
 
-        RecipeConfig first = FrameworkRecipeConfig.load(tempDir, "zh");
+        RecipeConfig first = FrameworkRecipeConfig.load(tempDir, "zh", module);
 
         assertThat(FrameworkRecipeConfig.read(tempDir)).isEqualTo(MASTER_FILE);
         assertThat(Files.getLastModifiedTime(file)).as("no write at all, not even an identical one").isEqualTo(before);
         assertThat(first.isModifiedSinceSnapshot()).as("the shutdown save writes only a changed entity").isFalse();
 
-        RecipeConfig second = FrameworkRecipeConfig.load(tempDir, "zh");
+        RecipeConfig second = FrameworkRecipeConfig.load(tempDir, "zh", module);
 
         assertThat(FrameworkRecipeConfig.read(tempDir)).as("a second start").isEqualTo(MASTER_FILE);
         assertThat(second.getRecipes()).isEqualTo(first.getRecipes());
@@ -128,7 +135,7 @@ class RecipeConfigFrameworkLoadTest {
         String text = MASTER_FILE + "  broken:\n    output:\n      material: DIAMOND\n      amount: 2.5\n";
         FrameworkRecipeConfig.write(tempDir, text);
 
-        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "zh");
+        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "zh", module);
 
         assertThat(config.getRecipes()).containsOnlyKeys("custom_sword", "coal_block", "broken");
         assertThat(config.getRecipes().get("coal_block").getOutput().getMaterial()).isEqualTo("COAL_BLOCK");

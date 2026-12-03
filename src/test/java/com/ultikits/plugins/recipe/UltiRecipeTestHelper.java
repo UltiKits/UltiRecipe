@@ -79,10 +79,6 @@ public final class UltiRecipeTestHelper {
         mockLogger = mock(PluginLogger.class);
         lenient().when(mockPlugin.getLogger()).thenReturn(mockLogger);
 
-        // i18n answers from the real shipped English catalogue, as a server on `language: en` does
-        lenient().when(mockPlugin.i18n(anyString()))
-                .thenAnswer(CatalogueText.answer("en"));
-
         // Mock getDataOperator
         lenient().when(mockPlugin.getDataOperator(any()))
                 .thenReturn(mock(DataOperator.class));

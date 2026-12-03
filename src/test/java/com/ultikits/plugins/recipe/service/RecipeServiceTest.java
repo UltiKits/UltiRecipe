@@ -1,8 +1,11 @@
 package com.ultikits.plugins.recipe.service;
 
 import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
+import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.plugins.recipe.config.RecipeConfig;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -66,6 +69,7 @@ class RecipeServiceTest {
 
         // Inject dependencies via reflection (normally done by @Autowired)
         UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
+        UltiRecipeTestHelper.setField(service, "messages", new CatalogueText("en"));
         UltiRecipeTestHelper.setField(service, "config", config);
         // Inject mock plugin for NamespacedKey creation
         UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
@@ -74,6 +78,28 @@ class RecipeServiceTest {
     @AfterEach
     void tearDown() throws Exception {
         UltiRecipeTestHelper.tearDown();
+    }
+
+    @Test
+    void passesLegacyConfiguredNameAndLoreAsComponents() throws Exception {
+        RecipeConfig legacyConfig = UltiRecipeTestHelper.createConfigWithSampleRecipes();
+        RecipeConfig.OutputItem output = legacyConfig.getRecipes().values().iterator().next().getOutput();
+        output.setName("&a<green> & chips");
+        output.setLore(Arrays.asList("&7First", "&bSecond"));
+        UltiRecipeTestHelper.setField(service, "config", legacyConfig);
+
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, Mockito.CALLS_REAL_METHODS)) {
+            bukkit.when(() -> Bukkit.addRecipe(any(ShapedRecipe.class))).thenReturn(true);
+            bukkit.clearInvocations();
+
+            assertThat(service.initRecipes()).isEqualTo(1);
+            ArgumentCaptor<ShapedRecipe> recipes = ArgumentCaptor.forClass(ShapedRecipe.class);
+            bukkit.verify(() -> Bukkit.addRecipe(recipes.capture()));
+            ItemMeta meta = recipes.getValue().getResult().getItemMeta();
+            assertThat(meta.displayName()).isEqualTo(Component.text("<green> & chips", NamedTextColor.GREEN));
+            assertThat(meta.lore()).containsExactly(Component.text("First", NamedTextColor.GRAY),
+                    Component.text("Second", NamedTextColor.AQUA));
+        }
     }
 
     // ==================== initRecipes ====================
@@ -118,6 +144,7 @@ class RecipeServiceTest {
 
                 bukkitMock.when(Bukkit::getItemFactory).thenReturn(itemFactory);
                 bukkitMock.when(() -> Bukkit.addRecipe(any(ShapedRecipe.class))).thenReturn(true);
+                bukkitMock.clearInvocations();
 
                 when(itemFactory.getItemMeta(any(Material.class))).thenReturn(itemMeta);
 
@@ -223,6 +250,7 @@ class RecipeServiceTest {
             // Create a spy to mock getPluginInstance() to throw exception
             RecipeService spyService = spy(new RecipeService());
             UltiRecipeTestHelper.setField(spyService, "plugin", UltiRecipeTestHelper.getMockPlugin());
+            UltiRecipeTestHelper.setField(spyService, "messages", new CatalogueText("en"));
             UltiRecipeTestHelper.setField(spyService, "config", configWithRecipes);
             doThrow(new RuntimeException("Test error")).when(spyService).getPluginInstance();
 

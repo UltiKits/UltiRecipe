@@ -45,11 +45,11 @@ class RecipeLogLanguageTest {
     @BeforeEach
     void setUp() throws Exception {
         UltiRecipeTestHelper.setUp();
-        when(UltiRecipeTestHelper.getMockPlugin().i18n(anyString())).thenAnswer(CatalogueText.answer("zh"));
         logger = UltiRecipeTestHelper.getMockLogger();
         config = UltiRecipeTestHelper.createDefaultConfig();
         service = new RecipeService();
         UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
+        UltiRecipeTestHelper.setField(service, "messages", new CatalogueText("zh"));
         UltiRecipeTestHelper.setField(service, "config", config);
         UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
     }
@@ -65,7 +65,15 @@ class RecipeLogLanguageTest {
      */
     private static String zh(String key, Object... args) {
         String text = CatalogueText.entries("zh").get(key);
-        return text == null ? "<lang/zh.json has no " + key + ">" : String.format(text, args);
+        if (text == null) throw new AssertionError("No zh template for " + key);
+        var matcher = java.util.regex.Pattern.compile("<[a-z_]+>").matcher(text);
+        StringBuilder expected = new StringBuilder();
+        int index = 0;
+        while (matcher.find()) {
+            matcher.appendReplacement(expected, java.util.regex.Matcher.quoteReplacement(String.valueOf(args[index++])));
+        }
+        assertThat(index).isEqualTo(args.length);
+        return matcher.appendTail(expected).toString();
     }
 
     /** Loads a {@code recipes.yml} body through the framework, as a module start does (UltiKits/UltiRecipe#32). */
