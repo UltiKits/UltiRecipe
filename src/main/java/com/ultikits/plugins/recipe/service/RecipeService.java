@@ -176,13 +176,16 @@ public class RecipeService {
             return false;
         }
 
-        // Create output item
-        ItemStack output = createOutputItem(definition.getOutput());
-        if (output == null) {
-            getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.refused_output_material",
-                    Arg.string("recipe", name), Arg.string("material", definition.getOutput().getMaterial())));
+        String outputMaterialName = definition.getOutput().getMaterial();
+        Material outputMaterial = Material.matchMaterial(outputMaterialName);
+        if (!isItemMaterial(outputMaterial)) {
+            Arg[] args = {Arg.string("recipe", name), Arg.string("material", outputMaterialName)};
+            getLogger().warn(outputMaterial == null
+                    ? RecipeMessages.serverPlain(messages, "recipe.log.refused_output_material", args)
+                    : RecipeMessages.serverPlain(messages, "recipe.log.refused_output_not_item", args));
             return false;
         }
+        ItemStack output = createOutputItem(definition.getOutput(), outputMaterial);
 
         // Create recipe - use plugin instance for NamespacedKey since UltiToolsPlugin doesn't extend JavaPlugin
         NamespacedKey key = new NamespacedKey(getPluginInstance(), "ultirecipe_" + name);
@@ -217,10 +220,12 @@ public class RecipeService {
                 continue;
             }
 
-            Material material = matchItemMaterial(materialName);
-            if (material == null) {
-                getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.refused_ingredient_material",
-                        Arg.string("recipe", name), Arg.string("ingredient", charKey), Arg.string("material", materialName)));
+            Material material = Material.matchMaterial(materialName);
+            if (!isItemMaterial(material)) {
+                Arg[] args = {Arg.string("recipe", name), Arg.string("ingredient", charKey), Arg.string("material", materialName)};
+                getLogger().warn(material == null
+                        ? RecipeMessages.serverPlain(messages, "recipe.log.refused_ingredient_material", args)
+                        : RecipeMessages.serverPlain(messages, "recipe.log.refused_ingredient_not_item", args));
                 usable = false;
                 continue;
             }
@@ -271,26 +276,22 @@ public class RecipeService {
      * Creates an output ItemStack from configuration.
      *
      * @param outputConfig the output configuration
-     * @return the created ItemStack, or null if invalid
+     * @param material the validated item material
+     * @return the created ItemStack
      */
-    private ItemStack createOutputItem(RecipeConfig.OutputItem outputConfig) {
-        Material material = matchItemMaterial(outputConfig.getMaterial());
-        if (material == null) {
-            return null;
-        }
-
+    private ItemStack createOutputItem(RecipeConfig.OutputItem outputConfig, Material material) {
         ItemStack item = new ItemStack(material, outputConfig.getAmount());
         ItemMeta meta = item.getItemMeta();
         
         if (meta != null) {
             // Set custom name
             if (outputConfig.getName() != null && !outputConfig.getName().isEmpty()) {
-                meta.displayName(LegacyConfigText.deserialize(outputConfig.getName()));
+                meta.displayName(LegacyConfigText.itemText(outputConfig.getName()));
             }
             
             // Set lore
             if (outputConfig.getLore() != null && !outputConfig.getLore().isEmpty()) {
-                List<Component> lore = outputConfig.getLore().stream().map(LegacyConfigText::deserialize).toList();
+                List<Component> lore = outputConfig.getLore().stream().map(LegacyConfigText::itemText).toList();
                 meta.lore(lore);
             }
             
@@ -300,9 +301,8 @@ public class RecipeService {
         return item;
     }
 
-    private static Material matchItemMaterial(String name) {
-        Material material = Material.matchMaterial(name);
-        return material == null || material.isAir() || !material.isItem() ? null : material;
+    private static boolean isItemMaterial(Material material) {
+        return material != null && !material.isAir() && material.isItem();
     }
 
     /**

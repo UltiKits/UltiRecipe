@@ -18,6 +18,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 1. Back up the server, including old JARs, configuration and data. The 6.x framework cannot read item data written by 7.x.
 2. Upgrade the framework, replace the UltiRecipe JAR and restart the server. Keep `config/recipes.yml` as-is.
 3. Move customized `lang/` entries by hand using the [message key table](docs/migration-6x-to-7x.md). Convert them to MiniMessage in `plugins/UltiTools/pluginConfig/UltiRecipe/messages/<locale>.yml`, then run `/ul reload UltiRecipe`.
+4. If the existing framework `config.yml` pins `language: zh` or `language: en`, set `language: auto` and run a full `/ul reload` to follow each client's language. Upgrading preserves your existing setting.
 
 ## [2.0.0] - 2026-10-21
 

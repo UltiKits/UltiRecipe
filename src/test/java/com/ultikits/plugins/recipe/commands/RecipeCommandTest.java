@@ -1,17 +1,23 @@
 package com.ultikits.plugins.recipe.commands;
 
+import com.ultikits.plugins.recipe.UltiRecipe;
 import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
-import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.plugins.recipe.service.RecipeService;
 import com.ultikits.ultitools.abstracts.ReloadReport;
+import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
+import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.beans.BeanOverrides;
+import com.ultikits.ultitools.testkit.beans.ConfigureTestBeans;
+import com.ultikits.ultitools.text.Messages;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 import org.junit.jupiter.api.*;
+import org.mockbukkit.mockbukkit.ServerMock;
 import org.mockito.ArgumentCaptor;
 
 import java.util.*;
@@ -21,36 +27,51 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @DisplayName("RecipeCommand Tests")
+@UltiToolsTest(UltiRecipe.class)
 class RecipeCommandTest {
 
     private RecipeCommand command;
+    @Autowired
     private RecipeService service;
+    @Autowired
+    private Messages messages;
     private CommandSender sender;
-    private Player player;
+    private CommandSender console;
+
+    @ConfigureTestBeans
+    static void replaceRecipeService(BeanOverrides beans) {
+        beans.replace(UltiRecipe.class, RecipeService.class, mock(RecipeService.class));
+    }
 
     private static String plain(Component component) {
         return component == null ? "" : PlainTextComponentSerializer.plainText().serialize(component);
     }
 
     @BeforeEach
-    void setUp() throws Exception {
-        UltiRecipeTestHelper.setUp();
-        // These assertions quote the Chinese text: answer from the real zh catalogue.
-
-        service = mock(RecipeService.class);
+    void setUp(ServerMock server) throws Exception {
+        reset(service);
         command = new RecipeCommand();
-
-        // Inject dependencies via reflection
-        UltiRecipeTestHelper.setField(command, "messages", new CatalogueText("zh"));
+        UltiRecipeTestHelper.setField(command, "messages", messages);
         UltiRecipeTestHelper.setField(command, "recipeService", service);
-
-        sender = UltiRecipeTestHelper.createMockSender("TestSender");
-        player = UltiRecipeTestHelper.createMockPlayer("TestPlayer", UUID.randomUUID());
+        var player = server.addPlayer();
+        player.setLocale(Locale.SIMPLIFIED_CHINESE);
+        sender = spy(player);
+        console = spy(server.getConsoleSender());
     }
 
-    @AfterEach
-    void tearDown() throws Exception {
-        UltiRecipeTestHelper.tearDown();
+    @Test
+    void listShowsAngleBracketsLiterally(ServerMock server) {
+        when(service.getRecipeList()).thenReturn(List.of("<red>x"));
+        var player = server.addPlayer();
+        player.setOp(true);
+        player.setLocale(Locale.US);
+        while (player.nextComponentMessage() != null) {
+            continue;
+        }
+
+        assertThat(server.dispatchCommand(player, "recipe list")).isTrue();
+        assertThat(plain(player.nextComponentMessage())).contains("Registered Recipes");
+        assertThat(plain(player.nextComponentMessage())).isEqualTo("- <red>x");
     }
 
     // ==================== listRecipes ====================
@@ -179,10 +200,11 @@ class RecipeCommandTest {
             RecipeConfig config = UltiRecipeTestHelper.createDefaultConfig();
             ConfigurationException failure = new ConfigurationException("Cannot load config/recipes.yml: AccessDeniedException");
             doThrow(failure).when(config).reload();
-            UltiRecipeTestHelper.setField(real, "plugin", UltiRecipeTestHelper.getMockPlugin());
-            UltiRecipeTestHelper.setField(real, "messages", new CatalogueText("zh"));
+            UltiRecipe module = mock(UltiRecipe.class);
+            when(module.getLogger()).thenReturn(mock(PluginLogger.class));
+            UltiRecipeTestHelper.setField(real, "plugin", module);
+            UltiRecipeTestHelper.setField(real, "messages", messages);
             UltiRecipeTestHelper.setField(real, "config", config);
-            UltiRecipeTestHelper.setField(real, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
             UltiRecipeTestHelper.setField(command, "recipeService", real);
 
             command.reloadRecipes(sender);
@@ -308,11 +330,11 @@ class RecipeCommandTest {
             when(service.getRecipeCount()).thenReturn(5);
 
             command.showCount(sender);
-            command.showCount(player);
+            command.showCount(console);
 
             verify(service, times(2)).getRecipeCount();
             verify(sender).sendMessage(any(Component.class));
-            verify(player).sendMessage(any(Component.class));
+            verify(console).sendMessage(any(Component.class));
         }
 
         @Test

@@ -6,6 +6,8 @@ import com.ultikits.plugins.recipe.config.RecipeConfig;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -85,7 +87,8 @@ class RecipeServiceTest {
         RecipeConfig legacyConfig = UltiRecipeTestHelper.createConfigWithSampleRecipes();
         RecipeConfig.OutputItem output = legacyConfig.getRecipes().values().iterator().next().getOutput();
         output.setName("&a<green> & chips");
-        output.setLore(Arrays.asList("&7First", "&bSecond"));
+        output.setLore(Arrays.asList("Plain", "&7First", "Before &BSecond", "&OItalic&RReset", "&LBold",
+                "&X&1&2&A&B&E&FHex"));
         UltiRecipeTestHelper.setField(service, "config", legacyConfig);
 
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class, Mockito.CALLS_REAL_METHODS)) {
@@ -96,9 +99,17 @@ class RecipeServiceTest {
             ArgumentCaptor<ShapedRecipe> recipes = ArgumentCaptor.forClass(ShapedRecipe.class);
             bukkit.verify(() -> Bukkit.addRecipe(recipes.capture()));
             ItemMeta meta = recipes.getValue().getResult().getItemMeta();
-            assertThat(meta.displayName()).isEqualTo(Component.text("<green> & chips", NamedTextColor.GREEN));
-            assertThat(meta.lore()).containsExactly(Component.text("First", NamedTextColor.GRAY),
-                    Component.text("Second", NamedTextColor.AQUA));
+            assertThat(meta.displayName()).isEqualTo(Component.text("<green> & chips", NamedTextColor.GREEN)
+                    .decoration(TextDecoration.ITALIC, false));
+            assertThat(meta.lore()).containsExactly(
+                    Component.text("Plain"),
+                    Component.text("First", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
+                    Component.text("Before ").append(Component.text("Second", NamedTextColor.AQUA)
+                            .decoration(TextDecoration.ITALIC, false)),
+                    Component.text().append(Component.text("Italic").decorate(TextDecoration.ITALIC),
+                            Component.text("Reset").decoration(TextDecoration.ITALIC, false)).build(),
+                    Component.text("Bold").decorate(TextDecoration.BOLD),
+                    Component.text("Hex", TextColor.color(0x12ABEF)).decoration(TextDecoration.ITALIC, false));
         }
     }
 

@@ -40,7 +40,7 @@
 先备份服务器配置、模块 JAR 和数据，再升级 UltiTools-API、替换 UltiRecipe JAR 并重启。配方文件不需要迁移；
 物品名称和 lore 仍支持 `&` 颜色码。旧 `lang/` 的自定义文案不会自动导入：按[旧文案对照表](docs/migration-6x-to-7x.md)
 将自定义条目改成 MiniMessage、填入 `plugins/UltiTools/pluginConfig/UltiRecipe/messages/<locale>.yml`，然后执行 `/ul reload UltiRecipe`。
-默认按玩家客户端语言发送命令回复，控制台使用框架的 `fallback-language`。
+框架的 `config.yml` 设为 `language: auto` 时，命令回复按玩家客户端语言发送。若升级前固定为 `language: zh` 或 `language: en`，升级不会改动该设置；要跟随客户端，请改为 `auto` 并执行完整的 `/ul reload`。控制台使用框架的 `fallback-language`。
 
 ## 🎮 命令
 

@@ -55,3 +55,9 @@ Use `/ul reload UltiRecipe` to reread overrides; replacing the module JAR requir
 | `recipe.found.text` | `文本 '%s'` | `the text '%s'` |
 | `recipe.config.recipes.enabled` | `是否启用自定义配方功能` | `Whether the custom recipe feature is enabled` |
 | `recipe.config.recipes.recipes` | `自定义配方列表` | `List of custom recipes` |
+
+New keys in 7.x (no 6.x entries to migrate):
+
+- `recipe.list.entry`: Formats one name in `/recipe list`.
+- `recipe.log.refused_output_not_item`: The output material exists but cannot be used as an item.
+- `recipe.log.refused_ingredient_not_item`: The ingredient material exists but cannot be used as an item.

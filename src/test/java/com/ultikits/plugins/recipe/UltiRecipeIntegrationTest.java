@@ -47,15 +47,19 @@ class UltiRecipeIntegrationTest {
                 "air_output", recipe("AIR", "STONE"),
                 "air_input", recipe("EGG", "AIR"),
                 "block_output", recipe("WATER", "STONE"),
-                "block_input", recipe("EGG", "WATER")));
+                "block_input", recipe("EGG", "WATER"),
+                "unknown_output", recipe("NOT_A_MATERIAL", "STONE"),
+                "unknown_input", recipe("EGG", "NOT_A_MATERIAL")));
         try {
             service.initRecipes();
             assertThat(service.getRecipeList()).containsExactly("good");
             assertThat(warnings).noneMatch(line -> line.contains("Failed to register recipe"));
-            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'air_output' not registered: unknown output material 'AIR'"));
-            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'block_output' not registered: unknown output material 'WATER'"));
-            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'air_input' not registered: ingredient 'A' names an unknown material 'AIR'"));
-            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'block_input' not registered: ingredient 'A' names an unknown material 'WATER'"));
+            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'air_output' not registered: output material 'AIR' is not an item"));
+            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'block_output' not registered: output material 'WATER' is not an item"));
+            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'air_input' not registered: ingredient 'A' names a material that is not an item: 'AIR'"));
+            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'block_input' not registered: ingredient 'A' names a material that is not an item: 'WATER'"));
+            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'unknown_output' not registered: unknown output material 'NOT_A_MATERIAL'"));
+            assertThat(warnings).anyMatch(line -> line.contains("Recipe 'unknown_input' not registered: ingredient 'A' names an unknown material 'NOT_A_MATERIAL'"));
         } finally {
             framework.getLogger().removeHandler(log);
             service.removeRecipes();
