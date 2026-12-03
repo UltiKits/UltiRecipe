@@ -1,15 +1,16 @@
 package com.ultikits.plugins.recipe.config;
 
 import com.ultikits.plugins.recipe.UltiRecipe;
-import com.ultikits.plugins.recipe.UltiRecipeTestHelper;
-import com.ultikits.plugins.recipe.i18n.CatalogueText;
 import com.ultikits.plugins.recipe.service.RecipeService;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ShapedRecipe;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -17,21 +18,41 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import java.lang.reflect.Method;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
+import java.util.UUID;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /** Tests the shipped template, not a second handwritten copy of its recipe (#23). */
+@UltiToolsTest(UltiRecipe.class)
 class RecipeExampleResourceTest {
+    @Autowired
+    private UltiRecipe module;
+    @Autowired
+    private RecipeConfig config;
+    @Autowired
+    private RecipeService service;
+    private Path fixture;
+    private String jarModuleName;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        fixture = FrameworkRecipeConfig.fixtureDirectory();
+        jarModuleName = "UltiRecipeExample" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    @AfterEach
+    void tearDown() {
+        service.removeRecipes();
+        config.setRecipes(Map.of());
+    }
 
     @TempDir
     Path tempDir;
@@ -39,14 +60,14 @@ class RecipeExampleResourceTest {
     @ParameterizedTest
     @ValueSource(strings = {"en", "zh"})
     void shippedTemplateKeepsExistingDefaultsInBothLanguages(String language) throws Exception {
-        FrameworkRecipeConfig.write(tempDir, resourceText());
+        FrameworkRecipeConfig.write(fixture, resourceText());
 
-        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, language);
+        RecipeConfig config = FrameworkRecipeConfig.load(fixture, language, module);
 
         assertThat(config.isEnabled()).isTrue();
         assertThat(config.getRecipes()).isEmpty();
         assertThat(config.isModifiedSinceSnapshot()).isFalse();
-        assertThat(FrameworkRecipeConfig.read(tempDir)).contains("#   example_egg:", "#       material: EGG");
+        assertThat(FrameworkRecipeConfig.read(fixture)).contains("#   example_egg:", "#       material: EGG");
         assertThat(resourceText()).doesNotContainPattern("[\\u4e00-\\u9fff]");
     }
 
@@ -56,49 +77,43 @@ class RecipeExampleResourceTest {
         int exampleStart = shipped.indexOf("# recipes:\n");
         assertThat(exampleStart).as("one complete opt-in YAML block").isGreaterThanOrEqualTo(0);
         String activated = "enabled: true\n" + shipped.substring(exampleStart).replaceAll("(?m)^# ?", "");
-        FrameworkRecipeConfig.write(tempDir, activated);
-        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "en");
+        // Activate the exact bundled example; an override would duplicate its content.
+        FrameworkRecipeConfig.write(fixture, activated);
+        config.setRecipes(FrameworkRecipeConfig.load(fixture, "en", module).getRecipes());
         assertThat(config.getRecipes()).containsOnlyKeys("example_egg");
         RecipeConfig.OutputItem output = config.getRecipes().get("example_egg").getOutput();
         assertThat(output.getName()).isNull();
         assertThat(output.getLore()).isNull();
 
-        UltiRecipeTestHelper.setUp();
-        try {
-            RecipeService service = new RecipeService();
-            UltiRecipeTestHelper.setField(service, "plugin", UltiRecipeTestHelper.getMockPlugin());
-            UltiRecipeTestHelper.setField(service, "messages", new CatalogueText("en"));
-            UltiRecipeTestHelper.setField(service, "config", config);
-            UltiRecipeTestHelper.setField(service, "pluginInstance", UltiRecipeTestHelper.getMockJavaPlugin());
-
-            assertThat(service.initRecipes()).isEqualTo(1);
-            ShapedRecipe recipe = (ShapedRecipe) Bukkit.getRecipe(
-                    new NamespacedKey(UltiRecipeTestHelper.getMockJavaPlugin(), "ultirecipe_example_egg"));
-            assertThat(recipe).isNotNull();
-            assertThat(recipe.getShape()).containsExactly("AAA", "AWA", "W W");
-            assertThat(recipe.getIngredientMap().get('A').getType()).isEqualTo(Material.APPLE);
-            assertThat(recipe.getIngredientMap().get('W').getType()).isEqualTo(Material.DARK_OAK_WOOD);
-            assertThat(recipe.getResult().getType()).isEqualTo(Material.EGG);
-            assertThat(recipe.getResult().getAmount()).isEqualTo(1);
-            assertThat(recipe.getResult().getItemMeta().hasDisplayName()).isFalse();
-            assertThat(recipe.getResult().getItemMeta().hasLore()).isFalse();
-        } finally {
-            UltiRecipeTestHelper.tearDown();
-        }
+        assertThat(service.initRecipes()).isEqualTo(1);
+        ShapedRecipe recipe = (ShapedRecipe) Bukkit.getRecipe(
+                new NamespacedKey("ultitools", "ultirecipe_example_egg"));
+        assertThat(recipe).isNotNull();
+        assertThat(recipe.getShape()).containsExactly("AAA", "AWA", "W W");
+        assertThat(recipe.getIngredientMap().get('A').getType()).isEqualTo(Material.APPLE);
+        assertThat(recipe.getIngredientMap().get('W').getType()).isEqualTo(Material.DARK_OAK_WOOD);
+        assertThat(recipe.getResult().getType()).isEqualTo(Material.EGG);
+        assertThat(recipe.getResult().getAmount()).isEqualTo(1);
+        assertThat(recipe.getResult().getItemMeta().hasDisplayName()).isFalse();
+        assertThat(recipe.getResult().getItemMeta().hasLore()).isFalse();
     }
 
     @Test
     void realFrameworkExtractionCreatesTheMissingConfigAndKeepsItOnSecondStart() throws Exception {
-        extractWithFramework();
-        assertThat(FrameworkRecipeConfig.read(tempDir)).isEqualTo(resourceText());
-        RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "en");
-        assertThat(config.getRecipes()).isEmpty();
-        byte[] firstStart = Files.readAllBytes(FrameworkRecipeConfig.file(tempDir).toPath());
+        FrameworkRecipeConfig.setFallbackLanguage("en");
+        var directory = jarModuleDirectory();
+        assertThat(FrameworkRecipeConfig.file(directory)).doesNotExist();
+        var first = startJarModule();
+        String loadedTemplate = resourceText()
+                .replace("enabled: true\n", "# Whether the custom recipe feature is enabled\nenabled: true\n")
+                .replace("recipes: {}\n", "# List of custom recipes\nrecipes: {}\n");
+        assertThat(FrameworkRecipeConfig.read(directory)).isEqualTo(loadedTemplate);
+        assertThat(first.getConfig(RecipeConfig.class).getRecipes()).isEmpty();
+        byte[] firstStart = Files.readAllBytes(FrameworkRecipeConfig.file(directory).toPath());
 
-        extractWithFramework();
-        FrameworkRecipeConfig.load(tempDir, "en");
+        startJarModule();
 
-        assertThat(Files.readAllBytes(FrameworkRecipeConfig.file(tempDir).toPath())).isEqualTo(firstStart);
+        assertThat(Files.readAllBytes(FrameworkRecipeConfig.file(directory).toPath())).isEqualTo(firstStart);
     }
 
     @ParameterizedTest
@@ -109,17 +124,18 @@ class RecipeExampleResourceTest {
             "# Invalid YAML is still operator content\nrecipes: [unclosed\n"
     })
     void realFrameworkExtractionNeverOverwritesAnExistingOperatorFile(String operatorText) throws Exception {
-        FrameworkRecipeConfig.write(tempDir, operatorText);
-        byte[] before = Files.readAllBytes(FrameworkRecipeConfig.file(tempDir).toPath());
+        // Exact pre-existing operator bytes, including malformed YAML, are not a startup override.
+        var directory = jarModuleDirectory();
+        FrameworkRecipeConfig.write(directory, operatorText);
+        byte[] before = Files.readAllBytes(FrameworkRecipeConfig.file(directory).toPath());
 
-        extractWithFramework();
-        extractWithFramework();
+        startJarModule();
+        var second = startJarModule();
         if (!operatorText.contains("[unclosed")) {
-            RecipeConfig config = FrameworkRecipeConfig.load(tempDir, "en");
-            assertThat(config.isModifiedSinceSnapshot()).isFalse();
+            assertThat(second.getConfig(RecipeConfig.class).isModifiedSinceSnapshot()).isFalse();
         }
 
-        assertThat(Files.readAllBytes(FrameworkRecipeConfig.file(tempDir).toPath())).isEqualTo(before);
+        assertThat(Files.readAllBytes(FrameworkRecipeConfig.file(directory).toPath())).isEqualTo(before);
     }
 
     private static String resourceText() throws Exception {
@@ -139,23 +155,25 @@ class RecipeExampleResourceTest {
         }
     }
 
-    /**
-     * Give the real extraction method a JAR-backed module CodeSource, as production does. Only the
-     * module instance is mocked (no constructor or singleton); the private extraction method runs
-     * unchanged. No alternative extractor is implemented here. Existing operator bytes, including an
-     * intentionally empty map or invalid YAML, must survive because the framework skips existing files.
-     */
-    @SuppressWarnings("PMD.AvoidAccessibilityAlteration")
-    private void extractWithFramework() throws Exception {
+    private Path jarModuleDirectory() {
+        return FrameworkRecipeConfig.moduleDirectory().resolveSibling(jarModuleName);
+    }
+
+    private UltiToolsPlugin startJarModule() throws Exception {
         String className = UltiRecipe.class.getName();
         String classEntry = className.replace('.', '/') + ".class";
         Path jar = Files.createTempFile(tempDir, "example-module-", ".jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
-            for (String path : new String[]{classEntry, FrameworkRecipeConfig.PATH}) {
+            for (String path : new String[]{classEntry, FrameworkRecipeConfig.PATH, "messages/zh.yml", "messages/en.yml"}) {
                 output.putNextEntry(new JarEntry(path));
                 output.write(resourceBytes(path));
                 output.closeEntry();
             }
+            output.putNextEntry(new JarEntry("plugin.yml"));
+            String descriptor = new String(resourceBytes("plugin.yml"), StandardCharsets.UTF_8)
+                    .replace("name: UltiRecipe", "name: " + jarModuleName);
+            output.write(descriptor.getBytes(StandardCharsets.UTF_8));
+            output.closeEntry();
         }
         try (URLClassLoader loader = new URLClassLoader(new URL[]{jar.toUri().toURL()}, getClass().getClassLoader()) {
             @Override
@@ -175,14 +193,11 @@ class RecipeExampleResourceTest {
                 }
             }
         }) {
-            UltiToolsPlugin plugin = (UltiToolsPlugin) mock(loader.loadClass(className));
-            assertThat(plugin.getClass().getProtectionDomain().getCodeSource().getLocation())
-                    .isEqualTo(jar.toUri().toURL());
-            when(plugin.getLogger()).thenReturn(mock(PluginLogger.class));
-            UltiRecipeTestHelper.setField(plugin, "resourceFolderPath", tempDir.toString());
-            Method extraction = UltiToolsPlugin.class.getDeclaredMethod("saveResources", boolean.class);
-            extraction.setAccessible(true);
-            extraction.invoke(plugin, false);
+            var type = loader.loadClass(className);
+            assertThat(type.getProtectionDomain().getCodeSource().getLocation()).isEqualTo(jar.toUri().toURL());
+            var instance = (UltiToolsPlugin) type.getConstructor().newInstance();
+            assertThat(instance.getPluginName()).isEqualTo(jarModuleName);
+            return instance;
         }
     }
 }

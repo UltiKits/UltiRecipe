@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
 
 @DisplayName("RecipeConfig Tests")
 class RecipeConfigTest {
@@ -20,14 +19,14 @@ class RecipeConfigTest {
         @Test
         @DisplayName("Should have recipes enabled by default")
         void recipesEnabled() {
-            RecipeConfig config = createRealConfig();
+            RecipeConfig config = new RecipeConfig("config/recipes.yml");
             assertThat(config.isEnabled()).isTrue();
         }
 
         @Test
         @DisplayName("Should have empty recipes map by default")
         void emptyRecipes() {
-            RecipeConfig config = createRealConfig();
+            RecipeConfig config = new RecipeConfig("config/recipes.yml");
             assertThat(config.getRecipes()).isNotNull();
             assertThat(config.getRecipes()).isEmpty();
         }
@@ -40,7 +39,7 @@ class RecipeConfigTest {
         @Test
         @DisplayName("Should update enabled flag")
         void setEnabled() {
-            RecipeConfig config = createRealConfig();
+            RecipeConfig config = new RecipeConfig("config/recipes.yml");
             config.setEnabled(false);
             assertThat(config.isEnabled()).isFalse();
         }
@@ -48,7 +47,7 @@ class RecipeConfigTest {
         @Test
         @DisplayName("Should update recipes map")
         void setRecipes() {
-            RecipeConfig config = createRealConfig();
+            RecipeConfig config = new RecipeConfig("config/recipes.yml");
             Map<String, RecipeConfig.RecipeDefinition> recipes = new HashMap<>();
             RecipeConfig.RecipeDefinition def = new RecipeConfig.RecipeDefinition();
             recipes.put("test", def);
@@ -177,17 +176,5 @@ class RecipeConfigTest {
 
             assertThat(output.getLore()).isNull();
         }
-    }
-
-    /**
-     * Create a real RecipeConfig using a mock path to avoid AbstractConfigEntity I/O.
-     * We use Mockito spy to bypass the superclass constructor's file loading.
-     */
-    private RecipeConfig createRealConfig() {
-        // Use mock to avoid AbstractConfigEntity file I/O, then set fields
-        RecipeConfig config = mock(RecipeConfig.class, withSettings()
-                .useConstructor("config/recipes.yml")
-                .defaultAnswer(CALLS_REAL_METHODS));
-        return config;
     }
 }

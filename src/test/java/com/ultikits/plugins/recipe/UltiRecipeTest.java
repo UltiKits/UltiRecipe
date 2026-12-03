@@ -1,129 +1,73 @@
 package com.ultikits.plugins.recipe;
 
-import com.ultikits.plugins.recipe.i18n.CatalogueText;
-
+import com.ultikits.plugins.recipe.config.FrameworkRecipeConfig;
+import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.plugins.recipe.service.RecipeService;
-import com.ultikits.ultitools.context.SimpleContainer;
-import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
+import com.ultikits.ultitools.annotations.Autowired;
+import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.junit.jupiter.api.Test;
 
-import org.junit.jupiter.api.*;
+import java.util.Map;
+import java.util.logging.Level;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-@DisplayName("UltiRecipe Main Class Tests")
+@UltiToolsTest(value = UltiRecipe.class, config = @ConfigOverride(
+        module = UltiRecipe.class, file = "config/recipes.yml", key = "recipes",
+        value = "{egg: {output: {material: EGG}, shape: [AAA, AAA, AAA], ingredients: {A: APPLE}}}"))
 class UltiRecipeTest {
+    private static final NamespacedKey EGG = new NamespacedKey("ultitools", "ultirecipe_egg");
 
-    @Nested
-    @DisplayName("Lifecycle Methods")
-    class LifecycleMethods {
+    @Autowired
+    private UltiRecipe module;
+    @Autowired
+    private RecipeService service;
+    @Autowired
+    private RecipeConfig config;
 
-        @Test
-        @DisplayName("registerSelf should return true and init recipes")
-        void registerSelf() throws Exception {
-            UltiRecipe plugin = mock(UltiRecipe.class);
-            PluginLogger logger = mock(PluginLogger.class);
-            SimpleContainer context = mock(SimpleContainer.class);
-            RecipeService service = mock(RecipeService.class);
-
-            when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(context);
-            when(context.getBean(RecipeService.class)).thenReturn(service);
-            when(service.initRecipes()).thenReturn(5);
-            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
-            when(plugin.registerSelf()).thenCallRealMethod();
-
-            boolean result = plugin.registerSelf();
-
-            assertThat(result).isTrue();
-            verify(service).initRecipes();
-            verify(logger).info(contains("已注册"));
-            verify(logger).info(contains("已启用"));
+    @Test
+    void registerAndUnregisterReachTheServerRegistry() {
+        FrameworkRecipeConfig.setFallbackLanguage("zh");
+        assertThat(service.getRecipeCount()).isOne();
+        assertThat(Bukkit.getRecipe(EGG)).isNotNull();
+        try (var log = new RecipeTestLog()) {
+            module.onUnregister();
+            assertThat(Bukkit.getRecipe(EGG)).isNull();
+            assertThat(service.getRecipeCount()).isZero();
+            assertThat(module.registerSelf()).isTrue();
+            assertThat(Bukkit.getRecipe(EGG)).isNotNull();
+            assertThat(log.messages(Level.INFO)).containsExactly("已移除配方：ultirecipe_egg", "UltiRecipe 已禁用！",
+                    "已注册配方：egg", "已注册 1 个自定义配方", "UltiRecipe 已启用！");
         }
-
-        @Test
-        @DisplayName("onUnregister should remove recipes exactly once (UltiKits/UltiRecipe#11 Test A)")
-        void onUnregisterRemovesRecipes() throws Exception {
-            UltiRecipe plugin = mock(UltiRecipe.class);
-            PluginLogger logger = mock(PluginLogger.class);
-            SimpleContainer context = mock(SimpleContainer.class);
-            RecipeService service = mock(RecipeService.class);
-
-            when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(context);
-            when(context.getBean(RecipeService.class)).thenReturn(service);
-            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
-            doCallRealMethod().when(plugin).onUnregister();
-
-            plugin.onUnregister();
-
-            verify(service, times(1)).removeRecipes();
-            verify(logger).info(contains("已禁用"));
-        }
-
-        @Test
-        @DisplayName("onUnregister should handle null RecipeService bean gracefully (UltiKits/UltiRecipe#11 Test C)")
-        void onUnregisterNullService() throws Exception {
-            UltiRecipe plugin = mock(UltiRecipe.class);
-            PluginLogger logger = mock(PluginLogger.class);
-            SimpleContainer context = mock(SimpleContainer.class);
-
-            when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(context);
-            when(context.getBean(RecipeService.class)).thenReturn(null);
-            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
-            doCallRealMethod().when(plugin).onUnregister();
-
-            // Should not throw exception
-            plugin.onUnregister();
-
-            verify(logger).info(contains("已禁用"));
-        }
-
-        // The reload hook's tests moved to UltiRecipePartialReloadTest, which calls it the way the
-        // framework does, onReload(ReloadReport), now that the module reports a failed re-read
-        // there (UltiKits/UltiRecipe#30).
     }
 
-    @Nested
-    @DisplayName("Service Integration")
-    class ServiceIntegration {
-
-        @Test
-        @DisplayName("registerSelf should handle zero recipes")
-        void registerSelfZeroRecipes() throws Exception {
-            UltiRecipe plugin = mock(UltiRecipe.class);
-            PluginLogger logger = mock(PluginLogger.class);
-            SimpleContainer context = mock(SimpleContainer.class);
-            RecipeService service = mock(RecipeService.class);
-
-            when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(context);
-            when(context.getBean(RecipeService.class)).thenReturn(service);
-            when(service.initRecipes()).thenReturn(0);
-            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
-            when(plugin.registerSelf()).thenCallRealMethod();
-
-            boolean result = plugin.registerSelf();
-
-            assertThat(result).isTrue();
-            verify(logger).info(contains("已注册 0"));
+    @Test
+    void registrationWithAnEmptyRecipeMapReportsZero() {
+        FrameworkRecipeConfig.setFallbackLanguage("zh");
+        var previous = config.getRecipes();
+        service.removeRecipes();
+        config.setRecipes(Map.of());
+        try (var log = new RecipeTestLog()) {
+            assertThat(module.registerSelf()).isTrue();
+            assertThat(log.messages(Level.INFO)).containsExactly("未配置任何自定义配方", "已注册 0 个自定义配方", "UltiRecipe 已启用！");
+        } finally {
+            config.setRecipes(previous);
+            service.initRecipes();
         }
+    }
 
-        @Test
-        @DisplayName("registerSelf should handle null context gracefully")
-        void registerSelfNullContext() throws Exception {
-            UltiRecipe plugin = mock(UltiRecipe.class);
-            PluginLogger logger = mock(PluginLogger.class);
-
-            when(plugin.getLogger()).thenReturn(logger);
-            when(plugin.getContext()).thenReturn(null);
-            UltiRecipeTestHelper.setField(plugin, "messages", new CatalogueText("zh"));
-            when(plugin.registerSelf()).thenCallRealMethod();
-
-            // Should throw NPE when trying to get bean from null context
-            assertThatThrownBy(() -> plugin.registerSelf())
-                    .isInstanceOf(NullPointerException.class);
+    @Test
+    void unassembledModuleCannotRegister() throws Exception {
+        var context = module.getContext();
+        UltiRecipeTestHelper.setField(module, "context", null);
+        try {
+            assertThatThrownBy(module::registerSelf).isInstanceOf(NullPointerException.class);
+        } finally {
+            UltiRecipeTestHelper.setField(module, "context", context);
         }
     }
 }

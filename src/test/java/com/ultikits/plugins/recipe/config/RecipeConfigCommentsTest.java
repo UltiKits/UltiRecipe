@@ -1,16 +1,17 @@
 package com.ultikits.plugins.recipe.config;
 
-import com.ultikits.plugins.recipe.i18n.CatalogueText;
-
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import com.ultikits.plugins.recipe.UltiRecipe;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
+import com.ultikits.ultitools.text.Messages;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.BeforeEach;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.Locale;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -41,6 +42,8 @@ class RecipeConfigCommentsTest {
 
     @Autowired
     private UltiRecipe module;
+    @Autowired
+    private Messages messages;
 
     private Path tempDir;
 
@@ -116,8 +119,11 @@ class RecipeConfigCommentsTest {
     @DisplayName("the catalogues hold exactly these texts: zh the comment master wrote, en its translation")
     void theCataloguesHoldTheseTexts() {
         for (String[] key : KEYS) {
-            assertThat(CatalogueText.entries("zh").get(key[1])).as("zh " + key[1]).isEqualTo(key[2]);
-            assertThat(CatalogueText.entries("en").get(key[1])).as("en " + key[1]).isEqualTo(key[3]);
+            var serializer = PlainTextComponentSerializer.plainText();
+            assertThat(serializer.serialize(messages.render(messages.key(key[1]), Locale.SIMPLIFIED_CHINESE)))
+                    .as("zh " + key[1]).isEqualTo(key[2]);
+            assertThat(serializer.serialize(messages.render(messages.key(key[1]), Locale.ENGLISH)))
+                    .as("en " + key[1]).isEqualTo(key[3]);
         }
     }
 }
