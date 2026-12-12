@@ -15,11 +15,13 @@ class FeatureInventoryTest {
         String features = Files.readString(Path.of("FEATURES.md"));
         try (var files = Files.walk(ROOT)) {
             long sources = files.filter(path -> path.toString().endsWith(".java")).count();
-            assertThat(features).as("Java source count").contains(sources + " source files total");
+            assertThat(features).as("Java source count").contains(", " + sources + " source files total)");
         }
-        long rows = features.lines().filter(line -> line.contains(" | config | ")
-                && !line.startsWith("| ultirecipe.config.recipes.readme |")).count();
-        assertThat(features).contains(rows + " configuration rows");
+        long rows = features.lines().filter(line -> line.contains(" | config | ")).count();
+        boolean hasReadme = features.lines().anyMatch(line -> line.startsWith("| ultirecipe.config.recipes.readme |"));
+        long baseRows = hasReadme ? rows - 1 : rows;
+        assertThat(features).contains("The " + baseRows + " configuration rows cover",
+                "(" + (baseRows + 1) + " configuration rows when README examples are listed separately).");
     }
 
     @Test
