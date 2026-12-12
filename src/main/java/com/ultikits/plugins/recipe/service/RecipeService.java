@@ -272,6 +272,10 @@ public class RecipeService implements Listener {
         if (!Bukkit.addRecipe(recipe)) {
             throw new IllegalStateException("Bukkit.addRecipe returned false");
         }
+        recordRegistration(name, recipe);
+    }
+
+    private void recordRegistration(String name, ShapedRecipe recipe) {
         registeredRecipes.add(recipe.getKey());
         getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered", Arg.string("recipe", name)));
     }
@@ -280,13 +284,41 @@ public class RecipeService implements Listener {
     public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
         // Paper has replaced the registry. Never remove keys from the new registry or reread YAML.
         registeredRecipes.clear();
+        Map<String, ShapedRecipe> pending = new LinkedHashMap<>();
         loadedRecipes.forEach((name, loaded) -> {
-            try {
-                addRecipe(name, loaded.recipe());
-            } catch (RuntimeException e) {
-                logRegistrationFailure(name, e);
+            if (Bukkit.getRecipe(loaded.recipe().getKey()) == null) {
+                pending.put(name, loaded.recipe());
+            } else {
+                logRegistrationFailure(name, new IllegalStateException("Recipe key already in use"));
             }
         });
+        if (pending.isEmpty()) {
+            return;
+        }
+
+        // One batch avoids a full client sync per recipe. Its return value cannot identify individual failures.
+        boolean interrupted = false;
+        try {
+            Bukkit.addRecipes(new ArrayList<>(pending.values()));
+        } catch (RuntimeException e) {
+            // A partial batch can leave later entries unprocessed. Retry only missing keys individually.
+            interrupted = true;
+        }
+        for (var entry : pending.entrySet()) {
+            String name = entry.getKey();
+            ShapedRecipe recipe = entry.getValue();
+            if (Bukkit.getRecipe(recipe.getKey()) != null) {
+                recordRegistration(name, recipe);
+            } else if (interrupted) {
+                try {
+                    addRecipe(name, recipe);
+                } catch (RuntimeException e) {
+                    logRegistrationFailure(name, e);
+                }
+            } else {
+                logRegistrationFailure(name, new IllegalStateException("Bukkit.addRecipes rejected recipe"));
+            }
+        }
     }
 
     private void logRegistrationFailure(String name, Exception e) {

@@ -61,6 +61,30 @@ class RecipeServiceTest {
     }
 
     @Test
+    void resourceReloadBatchesAvailableKeysAndLeavesConflictsAlone() {
+        config.setRecipes(Map.of("first", recipe("EGG", 'A', "APPLE"),
+                "second", recipe("BREAD", 'B', "WHEAT"), "taken", recipe("DIAMOND", 'C', "COAL")));
+        assertThat(service.initRecipes()).isEqualTo(3);
+        for (String name : service.getRecipeList()) {
+            assertThat(Bukkit.removeRecipe(key(name))).isTrue();
+        }
+        var foreign = new ShapedRecipe(key("taken"), new ItemStack(Material.EMERALD));
+        foreign.shape("A").setIngredient('A', Material.STICK);
+        assertThat(Bukkit.addRecipe(foreign)).isTrue();
+        try (var bukkit = org.mockito.Mockito.mockStatic(Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            Bukkit.getPluginManager().callEvent(new ServerResourcesReloadedEvent(
+                    ServerResourcesReloadedEvent.Cause.COMMAND));
+            bukkit.verify(() -> Bukkit.addRecipes(org.mockito.Mockito.any()));
+            bukkit.verify(() -> Bukkit.addRecipe(org.mockito.Mockito.any()), org.mockito.Mockito.never());
+            assertThat(service.getRecipeList()).containsExactlyInAnyOrder("first", "second");
+            service.removeRecipes();
+            assertThat(Bukkit.getRecipe(key("taken")).getResult().getType()).isEqualTo(Material.EMERALD);
+        } finally {
+            Bukkit.removeRecipe(key("taken"));
+        }
+    }
+
+    @Test
     void resourceReloadRetriesUnchangedRecipesAfterManualReloadDuringConflict() throws Exception {
         String egg = "  egg: {output: {material: EGG}, shape: [AAA, AAA, AAA], ingredients: {A: APPLE}}\n";
         withReplacedFile("recipes:\n" + egg + egg.replace("egg:", "removed:") + egg.replace("egg:", "edited:"), 3);
@@ -69,7 +93,7 @@ class RecipeServiceTest {
         }
         var event = new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND);
         try (var ignored = org.mockito.Mockito.mockStatic(Bukkit.class, call -> {
-            if (call.getMethod().getName().equals("addRecipe")) {
+            if (call.getMethod().getName().startsWith("addRecipe")) {
                 throw new IllegalStateException("Duplicate recipe key");
             }
             return call.callRealMethod();
@@ -105,7 +129,7 @@ class RecipeServiceTest {
         assertThat(Bukkit.removeRecipe(diamond)).isTrue();
         var event = new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN);
         try (var ignored = org.mockito.Mockito.mockStatic(Bukkit.class, call ->
-                call.getMethod().getName().equals("addRecipe") ? false : call.callRealMethod())) {
+                call.getMethod().getName().startsWith("addRecipe") ? false : call.callRealMethod())) {
             Bukkit.getPluginManager().callEvent(event);
             assertThat(service.getRecipeList()).isEmpty();
             assertThat(service.getRecipeCount()).isZero();
