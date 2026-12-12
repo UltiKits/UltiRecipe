@@ -7,6 +7,7 @@ import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
@@ -57,6 +58,85 @@ class RecipeServiceTest {
         log.close();
         service.removeRecipes();
         config.setRecipes(bundledFixture);
+    }
+
+    @Test
+    void resourceReloadBatchesAvailableKeysAndLeavesConflictsAlone() {
+        config.setRecipes(Map.of("first", recipe("EGG", 'A', "APPLE"),
+                "second", recipe("BREAD", 'B', "WHEAT"), "taken", recipe("DIAMOND", 'C', "COAL")));
+        assertThat(service.initRecipes()).isEqualTo(3);
+        for (String name : service.getRecipeList()) {
+            assertThat(Bukkit.removeRecipe(key(name))).isTrue();
+        }
+        var foreign = new ShapedRecipe(key("taken"), new ItemStack(Material.EMERALD));
+        foreign.shape("A").setIngredient('A', Material.STICK);
+        assertThat(Bukkit.addRecipe(foreign)).isTrue();
+        try (var bukkit = org.mockito.Mockito.mockStatic(Bukkit.class, org.mockito.Mockito.CALLS_REAL_METHODS)) {
+            Bukkit.getPluginManager().callEvent(new ServerResourcesReloadedEvent(
+                    ServerResourcesReloadedEvent.Cause.COMMAND));
+            bukkit.verify(() -> Bukkit.addRecipes(org.mockito.Mockito.any()));
+            bukkit.verify(() -> Bukkit.addRecipe(org.mockito.Mockito.any()), org.mockito.Mockito.never());
+            assertThat(service.getRecipeList()).containsExactlyInAnyOrder("first", "second");
+            service.removeRecipes();
+            assertThat(Bukkit.getRecipe(key("taken")).getResult().getType()).isEqualTo(Material.EMERALD);
+        } finally {
+            Bukkit.removeRecipe(key("taken"));
+        }
+    }
+
+    @Test
+    void resourceReloadRetriesUnchangedRecipesAfterManualReloadDuringConflict() throws Exception {
+        String egg = "  egg: {output: {material: EGG}, shape: [AAA, AAA, AAA], ingredients: {A: APPLE}}\n";
+        withReplacedFile("recipes:\n" + egg + egg.replace("egg:", "removed:") + egg.replace("egg:", "edited:"), 3);
+        for (String name : service.getRecipeList()) {
+            assertThat(Bukkit.removeRecipe(key(name))).isTrue();
+        }
+        var event = new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND);
+        try (var ignored = org.mockito.Mockito.mockStatic(Bukkit.class, call -> {
+            if (call.getMethod().getName().startsWith("addRecipe")) {
+                throw new IllegalStateException("Duplicate recipe key");
+            }
+            return call.callRealMethod();
+        })) {
+            Bukkit.getPluginManager().callEvent(event);
+            withReplacedFile("recipes:\n" + egg + egg.replace("egg:", "edited:").replace("EGG", "BREAD"), 0);
+            assertThat(service.getRecipeList()).isEmpty();
+        }
+        Bukkit.getPluginManager().callEvent(event);
+        assertThat(service.getRecipeList()).containsExactly("egg");
+        assertThat(Bukkit.getRecipe(key("egg"))).isNotNull();
+    }
+
+    @Test
+    void resourceReloadRestoresOnlyLoadedRecipesWithoutReadingPendingEdits() throws Exception {
+        assertThat(service.initRecipes()).isOne();
+        var diamond = key("custom_diamond");
+        withReplacedFile("recipes: {}\n", () -> {
+            assertThat(Bukkit.removeRecipe(diamond)).isTrue();
+            Bukkit.getPluginManager().callEvent(new ServerResourcesReloadedEvent(
+                    ServerResourcesReloadedEvent.Cause.COMMAND));
+
+            assertThat(Bukkit.getRecipe(diamond)).as("restored custom diamond").isNotNull();
+            assertThat(service.getRecipeList()).containsExactly("custom_diamond");
+            assertThat(service.getRecipeCount()).isOne();
+        });
+    }
+
+    @Test
+    void resourceReloadDropsRejectedKeysAndRetriesOnTheNextReload() {
+        assertThat(service.initRecipes()).isOne();
+        var diamond = key("custom_diamond");
+        assertThat(Bukkit.removeRecipe(diamond)).isTrue();
+        var event = new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN);
+        try (var ignored = org.mockito.Mockito.mockStatic(Bukkit.class, call ->
+                call.getMethod().getName().startsWith("addRecipe") ? false : call.callRealMethod())) {
+            Bukkit.getPluginManager().callEvent(event);
+            assertThat(service.getRecipeList()).isEmpty();
+            assertThat(service.getRecipeCount()).isZero();
+        }
+        Bukkit.getPluginManager().callEvent(event);
+        assertThat(Bukkit.getRecipe(diamond)).isNotNull();
+        assertThat(service.getRecipeCount()).isOne();
     }
 
     @Test
@@ -238,12 +318,16 @@ class RecipeServiceTest {
     }
 
     private void withReplacedFile(String yaml, int count) throws Exception {
+        withReplacedFile(yaml, () -> assertThat(service.reloadRecipes()).isEqualTo(count));
+    }
+
+    private void withReplacedFile(String yaml, Runnable check) throws Exception {
         var file = FrameworkRecipeConfig.file(FrameworkRecipeConfig.moduleDirectory()).toPath();
         byte[] original = Files.readAllBytes(file);
         try {
             // @ConfigOverride is applied before startup; this fixture is an operator edit before reload.
             Files.writeString(file, yaml);
-            assertThat(service.reloadRecipes()).isEqualTo(count);
+            check.run();
         } finally {
             Files.write(file, original);
             config.init(module);
