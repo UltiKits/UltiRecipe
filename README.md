@@ -117,6 +117,10 @@ they can copy the template from `config/recipes.yml` inside the module JAR inste
 
 The following recipes are additional documentation examples, not automatically enabled content.
 
+A custom recipe with the same ingredients and pattern as a vanilla recipe can take precedence
+and change the crafting result. If you copied the old `compressed_iron` example, remove it and
+run `/recipe reload` to restore vanilla iron crafting. Existing files are unchanged.
+
 **钻石剑配方：**
 ```yaml
 recipes:
@@ -129,27 +133,28 @@ recipes:
         - "&7传说中的神器"
         - "&7攻击力 +100"
     shape:
-      - " D "
-      - " D "
+      - "D D"
       - " S "
+      - "D D"
     ingredients:
       D: DIAMOND
       S: STICK
 ```
 
-**压缩铁块配方：**
+**Optional egg recipe**
 ```yaml
 recipes:
-  compressed_iron:
+  example_egg:
     output:
-      material: IRON_BLOCK
-      amount: 9
+      material: EGG
+      amount: 1
     shape:
-      - "III"
-      - "III"
-      - "III"
+      - "AAA"
+      - "AWA"
+      - "W W"
     ingredients:
-      I: IRON_INGOT
+      A: APPLE
+      W: DARK_OAK_WOOD
 ```
 
 ## 🛠️ 开发者信息

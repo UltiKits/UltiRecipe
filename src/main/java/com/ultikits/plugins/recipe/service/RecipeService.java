@@ -8,16 +8,20 @@ import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
+import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -37,8 +41,9 @@ import java.util.stream.Collectors;
  * @version 1.0.0
  */
 @Service
+@EventListener
 @ConditionalOnConfig(value = "config/recipes.yml", path = "enabled")
-public class RecipeService {
+public class RecipeService implements Listener {
 
     @Autowired
     private UltiToolsPlugin plugin;
@@ -53,6 +58,11 @@ public class RecipeService {
      * Set of registered recipe keys for cleanup.
      */
     private final Set<NamespacedKey> registeredRecipes = new HashSet<>();
+
+    // Keep the last successful recipes even if a replacement registry temporarily rejects them.
+    private record LoadedRecipe(RecipeConfig.RecipeDefinition definition, ShapedRecipe recipe) {}
+
+    private final Map<String, LoadedRecipe> loadedRecipes = new LinkedHashMap<>();
 
     /**
      * Plugin instance for NamespacedKey creation.
@@ -111,8 +121,7 @@ public class RecipeService {
                     count++;
                 }
             } catch (Exception e) {
-                getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.register_failed",
-                        Arg.string("recipe", recipeName), Arg.string("reason", String.valueOf(e.getMessage()))));
+                logRegistrationFailure(recipeName, e);
             }
         }
 
@@ -254,12 +263,67 @@ public class RecipeService {
             recipe.setIngredient(ingredient.getKey(), ingredient.getValue());
         }
 
-        // Register recipe
-        Bukkit.addRecipe(recipe);
-        registeredRecipes.add(key);
-        
-        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered", Arg.string("recipe", name)));
+        addRecipe(name, recipe);
+        loadedRecipes.put(name, new LoadedRecipe(definition, recipe));
         return true;
+    }
+
+    private void addRecipe(String name, ShapedRecipe recipe) {
+        if (!Bukkit.addRecipe(recipe)) {
+            throw new IllegalStateException("Bukkit.addRecipe returned false");
+        }
+        recordRegistration(name, recipe);
+    }
+
+    private void recordRegistration(String name, ShapedRecipe recipe) {
+        registeredRecipes.add(recipe.getKey());
+        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered", Arg.string("recipe", name)));
+    }
+
+    @EventHandler
+    public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
+        // Paper has replaced the registry. Never remove keys from the new registry or reread YAML.
+        registeredRecipes.clear();
+        Map<String, ShapedRecipe> pending = new LinkedHashMap<>();
+        loadedRecipes.forEach((name, loaded) -> {
+            if (Bukkit.getRecipe(loaded.recipe().getKey()) == null) {
+                pending.put(name, loaded.recipe());
+            } else {
+                logRegistrationFailure(name, new IllegalStateException("Recipe key already in use"));
+            }
+        });
+        if (pending.isEmpty()) {
+            return;
+        }
+
+        // One batch avoids a full client sync per recipe. Its return value cannot identify individual failures.
+        boolean interrupted = false;
+        try {
+            Bukkit.addRecipes(new ArrayList<>(pending.values()));
+        } catch (RuntimeException e) {
+            // A partial batch can leave later entries unprocessed. Retry only missing keys individually.
+            interrupted = true;
+        }
+        for (var entry : pending.entrySet()) {
+            String name = entry.getKey();
+            ShapedRecipe recipe = entry.getValue();
+            if (Bukkit.getRecipe(recipe.getKey()) != null) {
+                recordRegistration(name, recipe);
+            } else if (interrupted) {
+                try {
+                    addRecipe(name, recipe);
+                } catch (RuntimeException e) {
+                    logRegistrationFailure(name, e);
+                }
+            } else {
+                logRegistrationFailure(name, new IllegalStateException("Bukkit.addRecipes rejected recipe"));
+            }
+        }
+    }
+
+    private void logRegistrationFailure(String name, Exception e) {
+        getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.register_failed",
+                Arg.string("recipe", name), Arg.string("reason", String.valueOf(e.getMessage()))));
     }
 
     /**
@@ -309,6 +373,11 @@ public class RecipeService {
      * Removes all registered custom recipes.
      */
     public void removeRecipes() {
+        removeRegisteredRecipes();
+        loadedRecipes.clear();
+    }
+
+    private void removeRegisteredRecipes() {
         for (NamespacedKey key : registeredRecipes) {
             Bukkit.removeRecipe(key);
             getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.removed", Arg.string("recipe", key.getKey())));
@@ -359,7 +428,11 @@ public class RecipeService {
             getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.config_reload_failed", reason));
             report.partial(RecipeMessages.plain(messages, viewer, "recipe.reload.partial_config", reason));
         }
-        removeRecipes();
+        removeRegisteredRecipes();
+        // Keep retry eligibility through a conflict only for unchanged definitions.
+        var current = config.getRecipes();
+        loadedRecipes.entrySet().removeIf(entry -> current == null
+                || !entry.getValue().definition().equals(current.get(entry.getKey())));
         return initRecipes();
     }
 

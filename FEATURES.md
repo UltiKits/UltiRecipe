@@ -23,11 +23,8 @@ for UAT execution and issue reconciliation — the public description of these f
   entry is parsed against, not one specific entry.
 - **Kind**, exactly these eight values: `command`, `config`, `event`, `gui`, `scheduled`,
   `placeholder`, `persistence`, `gate`. Each maps one-to-one onto a reconciliation-table line.
-  This module has no `@EventListener` class and no `@Scheduled` method, but does carry two
-  `event`-Kind rows (see `## Lifecycle Hooks` below): `onUnregister()`/`onReload()` are
-  framework-invoked callbacks, not player-triggered commands or config reads, so `event` is the
-  closest-fitting Kind for a framework lifecycle hook the same way it would be for a Bukkit
-  `@EventListener` — this module has no `gui` rows (no GUI page class), no `placeholder` rows (no
+  The three `event` rows cover Paper resource reloads and the framework's two lifecycle hooks.
+  This module has no `@Scheduled` method, no `gui` rows (no GUI page class), no `placeholder` rows (no
   PlaceholderAPI expansion registered), and no `persistence` rows beyond the ordinary config-file
   contract already captured by the `config` rows below (the in-memory `registeredRecipes` set is
   rebuilt from `recipes.yml` on every `registerSelf()`, which is expected bookkeeping, not a
@@ -86,10 +83,10 @@ count alone:
 |---|---|---|
 | `@CmdExecutor` | 1 | `RecipeCommand.java:33`, class-level, `alias = {"recipe", "ultirecipe"}` |
 | `@CmdMapping` | 3 | `RecipeCommand.java:57` (`list`), `:76` (`reload`), `:85` (`count`) |
-| `@EventListener` | 0 | no event-driven behaviour exists anywhere in this module's 6 source files — confirmed by reading all 6 in full, not merely by an absent grep hit |
+| `@EventListener` | 1 | `RecipeService#onResourcesReloaded` handles Paper resource reloads when the service is enabled |
 | `@Scheduled` | 0 | same — no background task exists in this module |
 | `@ConfigEntity` | 1 | `RecipeConfig.java:48`, `@ConfigEntity("config/recipes.yml")` |
-| `@ConditionalOnConfig` | 2 | `RecipeCommand.java:38` (gates the command class) and `RecipeService.java:36` (gates the service bean) — both read the same key, `config/recipes.yml`'s `enabled`, but are two independent annotation sites gating two independent beans |
+| `@ConditionalOnConfig` | 2 | `RecipeCommand.java:38` (gates the command class) and `RecipeService.java:45` (gates the service bean) — both read the same key, `config/recipes.yml`'s `enabled`, but are two independent annotation sites gating two independent beans |
 | `@ConfigEntry` | 2 | `RecipeConfig.java:51` (`enabled`) and `:54` (`recipes`) |
 | `@Table` | 0 | no ORM entity exists in this module — recipe state lives entirely in `recipes.yml` and Bukkit's own live crafting-recipe registry, never a database row |
 
@@ -142,12 +139,13 @@ framework invokes `onUnregister()` before releasing the module's commands and li
 `UltiToolsPlugin#unregisterSelf()`/`#reloadSelf()` invoke (see `## Reload Behaviour Outside
 /recipe` above for the full sequencing). Neither hook is reachable through a command this
 repository maps itself — both are always invoked by the framework, either when the module is
-unloaded (such as during shutdown) or when `/ul reload UltiRecipe` runs — so both rows below are `event`-Kind, not
+unloaded (such as during shutdown) or when `/ul reload UltiRecipe` runs — so both hooks are `event`-Kind, not
 `command`-Kind.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
 | ultirecipe.lifecycle.reload | Re-register this module's currently-configured recipes and log the resulting count when the module is reloaded via the framework's own `/ul reload` command. An invalid or unreadable `config/recipes.yml` never reaches this hook: the framework's own configuration reload runs first, `RecipeConfig#reload()` throws `ConfigurationException` and leaves the configuration as it was (UltiKits/UltiTools-Reborn#589), and the framework refuses the module's reload — the reply is `Module UltiRecipe failed to reload: <cause naming config/recipes.yml>`, the console shows the framework's SEVERE line, and the recipes loaded before stay registered. Only if the module's own later re-read inside the hook fails (an `IOException` or `ConfigurationException` after the framework's read succeeded) does the hook record `config/recipes.yml could not be read again (<error>); the recipes loaded before stay registered` in the framework's `ReloadReport`, so the reply says the reload was partial (UltiKits/UltiRecipe#30, framework UltiTools-Reborn#529); that path is proven by `UltiRecipePartialReloadTest` with a stubbed re-read, not by a real-server row. The module's own `/recipe reload` reports the invalid file as a partial reload (`ultirecipe.recipe.reload`) | event | `/ul reload UltiRecipe` (framework calls `reloadSelf()`, which runs its own steps first, then invokes this hook) | n/a | n/a | admin | brief | UltiRecipe#onReload, RecipeService#reloadRecipes |
+| ultirecipe.lifecycle.resources | Restore the last successfully loaded recipes after Paper replaces its registry, without reading configuration. Only accepted recipes appear in list and count. A previously loaded recipe rejected during a conflict is retried on the next resource reload, even after a manual reload if its definition is unchanged | event | `/minecraft:reload` or a plugin resource reload | n/a | n/a | admin | brief | RecipeService#onResourcesReloaded |
 | ultirecipe.lifecycle.unload | Remove every custom recipe this module registered from Bukkit's crafting system when the module is unloaded | event | Normal server shutdown; the framework calls `unregisterSelf()` and invokes the module hook before its own command/listener cleanup | n/a | n/a | admin | brief | UltiRecipe#onUnregister |
 
 ## Configuration
@@ -202,6 +200,7 @@ reason and a constraint placed there would be read by nothing either.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
+| ultirecipe.config.recipes.readme | The README uses the optional egg recipe and a four-diamond sword pattern that leave vanilla iron and sword crafting intact | config | Copy the README examples into recipes.yml | n/a | n/a | admin | brief | README.md
 | ultirecipe.config.recipes.example | A missing `config/recipes.yml` is extracted from the module JAR with effective defaults `enabled: true`, `recipes: {}` and a complete commented-out `example_egg` template. To opt in, replace the empty map with the entire uncommented `recipes:` block (only one top-level key) and reload: five apples and three dark oak wood blocks yield one ordinary egg, without a custom name or lore, so the item's name follows the player's client language. The template's instructions are English; comments above the two keys remain localized by the framework. Existing files are never replaced or backfilled, even if their map is empty, the module is disabled, or YAML is invalid | config | Fresh install; edit `config/recipes.yml` and run `/recipe reload` to opt in | n/a | n/a | admin | brief | `config/recipes.yml`, UltiToolsPlugin#saveResources, RecipeService#initRecipes |
 
 ## Language
