@@ -7,6 +7,7 @@ import com.ultikits.plugins.recipe.config.RecipeConfig;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
 import com.ultikits.ultitools.testkit.config.ConfigOverride;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
@@ -57,6 +58,38 @@ class RecipeServiceTest {
         log.close();
         service.removeRecipes();
         config.setRecipes(bundledFixture);
+    }
+
+    @Test
+    void resourceReloadRestoresOnlyLoadedRecipesWithoutReadingPendingEdits() throws Exception {
+        assertThat(service.initRecipes()).isOne();
+        var diamond = key("custom_diamond");
+        withReplacedFile("recipes: {}\n", () -> {
+            assertThat(Bukkit.removeRecipe(diamond)).isTrue();
+            Bukkit.getPluginManager().callEvent(new ServerResourcesReloadedEvent(
+                    ServerResourcesReloadedEvent.Cause.COMMAND));
+
+            assertThat(Bukkit.getRecipe(diamond)).as("restored custom diamond").isNotNull();
+            assertThat(service.getRecipeList()).containsExactly("custom_diamond");
+            assertThat(service.getRecipeCount()).isOne();
+        });
+    }
+
+    @Test
+    void resourceReloadDropsRejectedKeysAndRetriesOnTheNextReload() {
+        assertThat(service.initRecipes()).isOne();
+        var diamond = key("custom_diamond");
+        assertThat(Bukkit.removeRecipe(diamond)).isTrue();
+        var event = new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.PLUGIN);
+        try (var ignored = org.mockito.Mockito.mockStatic(Bukkit.class, call ->
+                call.getMethod().getName().equals("addRecipe") ? false : call.callRealMethod())) {
+            Bukkit.getPluginManager().callEvent(event);
+            assertThat(service.getRecipeList()).isEmpty();
+            assertThat(service.getRecipeCount()).isZero();
+        }
+        Bukkit.getPluginManager().callEvent(event);
+        assertThat(Bukkit.getRecipe(diamond)).isNotNull();
+        assertThat(service.getRecipeCount()).isOne();
     }
 
     @Test
@@ -238,12 +271,16 @@ class RecipeServiceTest {
     }
 
     private void withReplacedFile(String yaml, int count) throws Exception {
+        withReplacedFile(yaml, () -> assertThat(service.reloadRecipes()).isEqualTo(count));
+    }
+
+    private void withReplacedFile(String yaml, Runnable check) throws Exception {
         var file = FrameworkRecipeConfig.file(FrameworkRecipeConfig.moduleDirectory()).toPath();
         byte[] original = Files.readAllBytes(file);
         try {
             // @ConfigOverride is applied before startup; this fixture is an operator edit before reload.
             Files.writeString(file, yaml);
-            assertThat(service.reloadRecipes()).isEqualTo(count);
+            check.run();
         } finally {
             Files.write(file, original);
             config.init(module);

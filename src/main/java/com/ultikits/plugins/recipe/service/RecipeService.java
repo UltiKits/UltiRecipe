@@ -8,16 +8,20 @@ import com.ultikits.ultitools.abstracts.ReloadReport;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.annotations.ConditionalOnConfig;
+import com.ultikits.ultitools.annotations.EventListener;
 import com.ultikits.ultitools.annotations.Service;
 import com.ultikits.ultitools.exceptions.ConfigurationException;
 import com.ultikits.ultitools.interfaces.impl.logger.PluginLogger;
 import com.ultikits.ultitools.text.Arg;
 import com.ultikits.ultitools.text.Messages;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ShapedRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -37,8 +41,9 @@ import java.util.stream.Collectors;
  * @version 1.0.0
  */
 @Service
+@EventListener
 @ConditionalOnConfig(value = "config/recipes.yml", path = "enabled")
-public class RecipeService {
+public class RecipeService implements Listener {
 
     @Autowired
     private UltiToolsPlugin plugin;
@@ -53,6 +58,9 @@ public class RecipeService {
      * Set of registered recipe keys for cleanup.
      */
     private final Set<NamespacedKey> registeredRecipes = new HashSet<>();
+
+    // Keep the last successful recipes even if a replacement registry temporarily rejects them.
+    private final Map<String, ShapedRecipe> loadedRecipes = new LinkedHashMap<>();
 
     /**
      * Plugin instance for NamespacedKey creation.
@@ -111,8 +119,7 @@ public class RecipeService {
                     count++;
                 }
             } catch (Exception e) {
-                getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.register_failed",
-                        Arg.string("recipe", recipeName), Arg.string("reason", String.valueOf(e.getMessage()))));
+                logRegistrationFailure(recipeName, e);
             }
         }
 
@@ -254,12 +261,35 @@ public class RecipeService {
             recipe.setIngredient(ingredient.getKey(), ingredient.getValue());
         }
 
-        // Register recipe
-        Bukkit.addRecipe(recipe);
-        registeredRecipes.add(key);
-        
-        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered", Arg.string("recipe", name)));
+        addRecipe(name, recipe);
+        loadedRecipes.put(name, recipe);
         return true;
+    }
+
+    private void addRecipe(String name, ShapedRecipe recipe) {
+        if (!Bukkit.addRecipe(recipe)) {
+            throw new IllegalStateException("Bukkit.addRecipe returned false");
+        }
+        registeredRecipes.add(recipe.getKey());
+        getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered", Arg.string("recipe", name)));
+    }
+
+    @EventHandler
+    public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
+        // Paper has replaced the registry. Never remove keys from the new registry or reread YAML.
+        registeredRecipes.clear();
+        loadedRecipes.forEach((name, recipe) -> {
+            try {
+                addRecipe(name, recipe);
+            } catch (RuntimeException e) {
+                logRegistrationFailure(name, e);
+            }
+        });
+    }
+
+    private void logRegistrationFailure(String name, Exception e) {
+        getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.register_failed",
+                Arg.string("recipe", name), Arg.string("reason", String.valueOf(e.getMessage()))));
     }
 
     /**
@@ -314,6 +344,7 @@ public class RecipeService {
             getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.removed", Arg.string("recipe", key.getKey())));
         }
         registeredRecipes.clear();
+        loadedRecipes.clear();
     }
 
     /**
