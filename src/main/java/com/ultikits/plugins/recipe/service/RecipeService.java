@@ -60,7 +60,9 @@ public class RecipeService implements Listener {
     private final Set<NamespacedKey> registeredRecipes = new HashSet<>();
 
     // Keep the last successful recipes even if a replacement registry temporarily rejects them.
-    private final Map<String, ShapedRecipe> loadedRecipes = new LinkedHashMap<>();
+    private record LoadedRecipe(RecipeConfig.RecipeDefinition definition, ShapedRecipe recipe) {}
+
+    private final Map<String, LoadedRecipe> loadedRecipes = new LinkedHashMap<>();
 
     /**
      * Plugin instance for NamespacedKey creation.
@@ -262,7 +264,7 @@ public class RecipeService implements Listener {
         }
 
         addRecipe(name, recipe);
-        loadedRecipes.put(name, recipe);
+        loadedRecipes.put(name, new LoadedRecipe(definition, recipe));
         return true;
     }
 
@@ -278,9 +280,9 @@ public class RecipeService implements Listener {
     public void onResourcesReloaded(ServerResourcesReloadedEvent event) {
         // Paper has replaced the registry. Never remove keys from the new registry or reread YAML.
         registeredRecipes.clear();
-        loadedRecipes.forEach((name, recipe) -> {
+        loadedRecipes.forEach((name, loaded) -> {
             try {
-                addRecipe(name, recipe);
+                addRecipe(name, loaded.recipe());
             } catch (RuntimeException e) {
                 logRegistrationFailure(name, e);
             }
@@ -339,12 +341,16 @@ public class RecipeService implements Listener {
      * Removes all registered custom recipes.
      */
     public void removeRecipes() {
+        removeRegisteredRecipes();
+        loadedRecipes.clear();
+    }
+
+    private void removeRegisteredRecipes() {
         for (NamespacedKey key : registeredRecipes) {
             Bukkit.removeRecipe(key);
             getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.removed", Arg.string("recipe", key.getKey())));
         }
         registeredRecipes.clear();
-        loadedRecipes.clear();
     }
 
     /**
@@ -390,7 +396,11 @@ public class RecipeService implements Listener {
             getLogger().warn(RecipeMessages.serverPlain(messages, "recipe.log.config_reload_failed", reason));
             report.partial(RecipeMessages.plain(messages, viewer, "recipe.reload.partial_config", reason));
         }
-        removeRecipes();
+        removeRegisteredRecipes();
+        // Keep retry eligibility through a conflict only for unchanged definitions.
+        var current = config.getRecipes();
+        loadedRecipes.entrySet().removeIf(entry -> current == null
+                || !entry.getValue().definition().equals(current.get(entry.getKey())));
         return initRecipes();
     }
 

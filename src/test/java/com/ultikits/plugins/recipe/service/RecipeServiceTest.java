@@ -61,6 +61,29 @@ class RecipeServiceTest {
     }
 
     @Test
+    void resourceReloadRetriesUnchangedRecipesAfterManualReloadDuringConflict() throws Exception {
+        String egg = "  egg: {output: {material: EGG}, shape: [AAA, AAA, AAA], ingredients: {A: APPLE}}\n";
+        withReplacedFile("recipes:\n" + egg + egg.replace("egg:", "removed:") + egg.replace("egg:", "edited:"), 3);
+        for (String name : service.getRecipeList()) {
+            assertThat(Bukkit.removeRecipe(key(name))).isTrue();
+        }
+        var event = new ServerResourcesReloadedEvent(ServerResourcesReloadedEvent.Cause.COMMAND);
+        try (var ignored = org.mockito.Mockito.mockStatic(Bukkit.class, call -> {
+            if (call.getMethod().getName().equals("addRecipe")) {
+                throw new IllegalStateException("Duplicate recipe key");
+            }
+            return call.callRealMethod();
+        })) {
+            Bukkit.getPluginManager().callEvent(event);
+            withReplacedFile("recipes:\n" + egg + egg.replace("egg:", "edited:").replace("EGG", "BREAD"), 0);
+            assertThat(service.getRecipeList()).isEmpty();
+        }
+        Bukkit.getPluginManager().callEvent(event);
+        assertThat(service.getRecipeList()).containsExactly("egg");
+        assertThat(Bukkit.getRecipe(key("egg"))).isNotNull();
+    }
+
+    @Test
     void resourceReloadRestoresOnlyLoadedRecipesWithoutReadingPendingEdits() throws Exception {
         assertThat(service.initRecipes()).isOne();
         var diamond = key("custom_diamond");
