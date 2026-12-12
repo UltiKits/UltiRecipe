@@ -32,9 +32,9 @@ import lombok.Setter;
  *       lore:
  *         - "&7A powerful sword"
  *     shape:
- *       - " D "
- *       - " D "
+ *       - "D D"
  *       - " S "
+ *       - "D D"
  *     ingredients:
  *       D: DIAMOND
  *       S: STICK
@@ -84,7 +84,7 @@ public class RecipeConfig extends AbstractConfigEntity {
 
         /**
          * Recipe shape (3 rows of 3 characters each).
-         * Example: [" D ", " D ", " S "]
+         * Example: ["D D", " S ", "D D"]
          */
         private List<String> shape = new ArrayList<>();
 
