@@ -202,6 +202,7 @@ reason and a constraint placed there would be read by nothing either.
 
 | ID | Feature | Kind | How to reach | Permission | Target | Tier | Manual | Source |
 |---|---|---|---|---|---|---|---|---|
+| ultirecipe.config.recipes.readme | The README uses the optional egg recipe and a four-diamond sword pattern that leave vanilla iron and sword crafting intact | config | Copy the README examples into recipes.yml | n/a | n/a | admin | brief | README.md
 | ultirecipe.config.recipes.example | A missing `config/recipes.yml` is extracted from the module JAR with effective defaults `enabled: true`, `recipes: {}` and a complete commented-out `example_egg` template. To opt in, replace the empty map with the entire uncommented `recipes:` block (only one top-level key) and reload: five apples and three dark oak wood blocks yield one ordinary egg, without a custom name or lore, so the item's name follows the player's client language. The template's instructions are English; comments above the two keys remain localized by the framework. Existing files are never replaced or backfilled, even if their map is empty, the module is disabled, or YAML is invalid | config | Fresh install; edit `config/recipes.yml` and run `/recipe reload` to opt in | n/a | n/a | admin | brief | `config/recipes.yml`, UltiToolsPlugin#saveResources, RecipeService#initRecipes |
 
 ## Language
