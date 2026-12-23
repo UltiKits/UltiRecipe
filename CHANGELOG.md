@@ -5,6 +5,15 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 本文件记录本项目的所有重要更改，格式基于 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [Unreleased]
+
+### Changed
+
+- Requires UltiTools-API 7.8.0 or later (`api-version: 780`). Earlier frameworks refuse to load the module. Upgrade the
+  framework before replacing the UltiRecipe JAR. `config/recipes.yml` and customized messages need no changes.
+- 需要 UltiTools-API 7.8.0 或更高版本（`api-version: 780`），更早的框架会拒绝加载本模块。请先升级框架，再更换 UltiRecipe JAR。
+  `config/recipes.yml` 和自定义文案无需改动。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed

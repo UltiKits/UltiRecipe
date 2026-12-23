@@ -2,6 +2,7 @@ package com.ultikits.plugins.recipe.config;
 
 import com.ultikits.plugins.recipe.UltiRecipe;
 import com.ultikits.plugins.recipe.service.RecipeService;
+import com.ultikits.ultitools.abstracts.AbstractConfigEntity;
 import com.ultikits.ultitools.abstracts.UltiToolsPlugin;
 import com.ultikits.ultitools.annotations.Autowired;
 import com.ultikits.ultitools.testkit.UltiToolsTest;
@@ -17,12 +18,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.jar.JarEntry;
@@ -108,7 +112,8 @@ class RecipeExampleResourceTest {
                 .replace("enabled: true\n", "# Whether the custom recipe feature is enabled\nenabled: true\n")
                 .replace("recipes: {}\n", "# List of custom recipes\nrecipes: {}\n");
         assertThat(FrameworkRecipeConfig.read(directory)).isEqualTo(loadedTemplate);
-        assertThat(first.getConfig(RecipeConfig.class).getRecipes()).isEmpty();
+        var config = boundConfig(first);
+        assertThat(config.getClass().getMethod("getRecipes").invoke(config)).isEqualTo(Map.of());
         byte[] firstStart = Files.readAllBytes(FrameworkRecipeConfig.file(directory).toPath());
 
         startJarModule();
@@ -131,8 +136,9 @@ class RecipeExampleResourceTest {
 
         startJarModule();
         var second = startJarModule();
+        var config = boundConfig(second);
         if (!operatorText.contains("[unclosed")) {
-            assertThat(second.getConfig(RecipeConfig.class).isModifiedSinceSnapshot()).isFalse();
+            assertThat(config.isModifiedSinceSnapshot()).isFalse();
         }
 
         assertThat(Files.readAllBytes(FrameworkRecipeConfig.file(directory).toPath())).isEqualTo(before);
@@ -159,12 +165,31 @@ class RecipeExampleResourceTest {
         return FrameworkRecipeConfig.moduleDirectory().resolveSibling(jarModuleName);
     }
 
+    /** The config entity the framework bound for {@code instance}, whose class belongs to that JAR's loader. */
+    private static AbstractConfigEntity boundConfig(UltiToolsPlugin instance) throws Exception {
+        var type = instance.getClass().getClassLoader().loadClass(RecipeConfig.class.getName());
+        assertThat(type.getClassLoader()).isSameAs(instance.getClass().getClassLoader());
+        var config = instance.getConfig(type.asSubclass(AbstractConfigEntity.class));
+        assertThat(config).as("config entity discovered in the module's own JAR").isNotNull();
+        return config;
+    }
+
+    /** Every compiled module class, as the packaged JAR ships them: config entities are only discovered there. */
+    private static List<String> moduleClassEntries() throws Exception {
+        Path classes = Path.of(UltiRecipe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+        try (var files = Files.walk(classes)) {
+            return files.filter(file -> file.toString().endsWith(".class"))
+                    .map(file -> classes.relativize(file).toString().replace(File.separatorChar, '/')).toList();
+        }
+    }
+
     private UltiToolsPlugin startJarModule() throws Exception {
         String className = UltiRecipe.class.getName();
-        String classEntry = className.replace('.', '/') + ".class";
+        List<String> entries = new ArrayList<>(moduleClassEntries());
+        entries.addAll(List.of(FrameworkRecipeConfig.PATH, "messages/zh.yml", "messages/en.yml"));
         Path jar = Files.createTempFile(tempDir, "example-module-", ".jar");
         try (JarOutputStream output = new JarOutputStream(Files.newOutputStream(jar))) {
-            for (String path : new String[]{classEntry, FrameworkRecipeConfig.PATH, "messages/zh.yml", "messages/en.yml"}) {
+            for (String path : entries) {
                 output.putNextEntry(new JarEntry(path));
                 output.write(resourceBytes(path));
                 output.closeEntry();
@@ -179,7 +204,7 @@ class RecipeExampleResourceTest {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
                 synchronized (getClassLoadingLock(name)) {
-                    if (!name.equals(className)) {
+                    if (findResource(name.replace('.', '/') + ".class") == null) {
                         return super.loadClass(name, resolve);
                     }
                     Class<?> type = findLoadedClass(name);

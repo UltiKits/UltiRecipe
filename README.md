@@ -2,7 +2,7 @@
 
 **Minecraft 服务器自定义配方插件** - 通过 YAML 配置轻松创建自定义合成配方，无需编写代码。
 
-[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.1.0%2B-blue.svg)](https://github.com/UltiKits/UltiTools-Reborn)
+[![UltiTools-API](https://img.shields.io/badge/UltiTools--API-7.8.0%2B-blue.svg)](https://github.com/UltiKits/UltiTools-Reborn)
 
 ## ✨ 功能特性
 
@@ -23,12 +23,12 @@
 
 ### 🔒 兼容性
 
-- **UltiTools 生态** - 支持 UltiTools-API 7.1.0 或更高版本
+- **UltiTools 生态** - 支持 UltiTools-API 7.8.0 或更高版本
 - **原版物品** - 配方原料和产物必须是原版物品；空气和没有对应物品的方块不能用于配方
 
 ## 📦 安装
 
-1. 确保已安装 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.1.0 或更高版本。本模块声明 `api-version: 710`，
+1. 确保已安装 [UltiTools-API](https://github.com/UltiKits/UltiTools-Reborn) 7.8.0 或更高版本。本模块声明 `api-version: 780`，
    更早的框架会拒绝加载它
 2. 下载最新版本的 UltiRecipe
 3. 将 JAR 文件放入 `plugins/UltiTools/plugins/` 目录

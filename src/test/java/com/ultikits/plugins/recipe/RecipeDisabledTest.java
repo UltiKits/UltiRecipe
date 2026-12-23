@@ -32,7 +32,7 @@ class RecipeDisabledTest {
     @Test
     void lifecycleHooksHandleTheAbsentService() {
         FrameworkRecipeConfig.setFallbackLanguage("zh");
-        assertThat(module.getContext().getBean(RecipeService.class)).isNull();
+        assertThat(module.getBeanRegistry().getBean(RecipeService.class)).isNull();
         try (var log = new RecipeTestLog()) {
             var report = new ReloadReport();
             module.onReload(report);

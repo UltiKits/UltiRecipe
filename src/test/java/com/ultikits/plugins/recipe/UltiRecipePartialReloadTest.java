@@ -49,7 +49,7 @@ class UltiRecipePartialReloadTest {
             }
         };
         unreadable.setRecipes(config.getRecipes());
-        // The real 7.1.0 binder wraps read refusals, and BeanOverrides cannot replace a config entity.
+        // The real 7.8.0 binder wraps read refusals, and BeanOverrides cannot replace a config entity.
         UltiRecipeTestHelper.setField(service, "config", unreadable);
         try (var log = new RecipeTestLog()) {
             ReloadReport report = new ReloadReport();

@@ -62,7 +62,7 @@ class UltiRecipeTest {
 
     @Test
     void unassembledModuleCannotRegister() throws Exception {
-        var context = module.getContext();
+        var context = module.getBeanRegistry();
         UltiRecipeTestHelper.setField(module, "context", null);
         try {
             assertThatThrownBy(module::registerSelf).isInstanceOf(NullPointerException.class);

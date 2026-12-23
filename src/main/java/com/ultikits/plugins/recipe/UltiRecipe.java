@@ -34,7 +34,7 @@ public class UltiRecipe extends UltiToolsPlugin {
     @Override
     public boolean registerSelf() {
         // Initialize recipe service
-        RecipeService recipeService = getContext().getBean(RecipeService.class);
+        RecipeService recipeService = getBeanRegistry().getBean(RecipeService.class);
         if (recipeService != null) {
             int count = recipeService.initRecipes();
             getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.registered_count", Arg.number("count", count)));
@@ -47,7 +47,7 @@ public class UltiRecipe extends UltiToolsPlugin {
     @Override
     protected void onUnregister() {
         // Remove all custom recipes
-        RecipeService recipeService = getContext().getBean(RecipeService.class);
+        RecipeService recipeService = getBeanRegistry().getBean(RecipeService.class);
         if (recipeService != null) {
             recipeService.removeRecipes();
         }
@@ -62,7 +62,7 @@ public class UltiRecipe extends UltiToolsPlugin {
      */
     @Override
     protected void onReload(ReloadReport report) {
-        RecipeService recipeService = getContext().getBean(RecipeService.class);
+        RecipeService recipeService = getBeanRegistry().getBean(RecipeService.class);
         if (recipeService != null) {
             int count = recipeService.reloadRecipes(report);
             getLogger().info(RecipeMessages.serverPlain(messages, "recipe.log.reloaded_count", Arg.number("count", count)));
