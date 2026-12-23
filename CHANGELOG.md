@@ -14,6 +14,24 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - 需要 UltiTools-API 7.8.0 或更高版本（`api-version: 780`），更早的框架会拒绝加载本模块。请先升级框架，再更换 UltiRecipe JAR。
   `config/recipes.yml` 和自定义文案无需改动。
 
+### Fixed
+
+- Custom recipes come back on their own after the server reloads its data packs, for example with `/minecraft:reload`.
+  In 3.0.0 they stopped working until `/recipe reload` or a restart, although the list still showed them.
+- 服务端重新加载数据包（例如执行 `/minecraft:reload`）后，自定义配方会自动恢复。在 3.0.0 中，列表里仍有这些配方，但要
+  执行 `/recipe reload` 或重启后才能使用。
+- A recipe that the server refuses to register now logs a warning and is left out of the count. 3.0.0 reported it as
+  registered.
+- 服务端拒绝注册的配方现在会记录警告，且不计入数量。3.0.0 会把它报告为已注册。
+
+### Documentation
+
+- The README no longer shows the `compressed_iron` example, which turned nine iron ingots into nine iron blocks in
+  place of the vanilla recipe. It was never enabled by default. If you copied it, delete it from
+  `config/recipes.yml` and run `/recipe reload`. The diamond sword example no longer matches the vanilla sword.
+- README 不再提供 `compressed_iron` 示例：它会取代原版配方，用九个铁锭合成九个铁块。该示例从未默认启用。如果您抄用过，
+  请从 `config/recipes.yml` 中删除它，再执行 `/recipe reload`。钻石剑示例也不再与原版剑的配方相同。
+
 ## [3.0.0] - 2026-12-07
 
 ### Changed
