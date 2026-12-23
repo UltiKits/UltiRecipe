@@ -17,15 +17,15 @@ import java.util.Collections;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * UltiRecipe loads on UltiTools-API 6.3.0 (UltiKits/UltiRecipe#32).
+ * UltiRecipe loads through the framework's configuration layer (UltiKits/UltiRecipe#32).
  * <p>
- * The 6.3.0 configuration layer checks every declared field type before it reads or creates a file, and
+ * Since UltiTools-API 6.3.0 that layer checks every declared field type before it reads or creates a file, and
  * refuses a module whose type it cannot store: for this module that was {@code recipes}, declared
  * {@code Map<String, RecipeDefinition>}, refused with {@code no config converter for
  * ...RecipeConfig$RecipeDefinition} until the module registered a converter for it. Every case here runs
  * the framework's own module-load step and {@code RecipeConfig#init} ({@link FrameworkRecipeConfig}).
  * <p>
- * UltiRecipe 在 6.3.0 框架上能加载：配方表注册了转换器，配方以 {@code RecipeDefinition} 的形式读出，
+ * UltiRecipe 能通过框架配置层（自 6.3.0 起检查字段类型）加载：配方表注册了转换器，配方以 {@code RecipeDefinition} 的形式读出，
  * 未改动的配方文件启动后一字节不变。
  */
 @DisplayName("RecipeConfig loads through the 7.8.0 configuration layer (#32)")
@@ -33,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class RecipeConfigFrameworkLoadTest {
 
     /**
-     * A {@code recipes.yml} as a server running the current {@code master} holds it: the two comments the
+     * A {@code recipes.yml} as a server upgraded from UltiTools-API 6.2 holds it: the two comments the
      * 6.2 framework wrote above its keys (the module's literal Chinese comments) and two recipes written
      * by hand in the format the module's README documents.
      */
