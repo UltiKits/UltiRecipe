@@ -28,7 +28,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * UltiRecipe 在 6.3.0 框架上能加载：配方表注册了转换器，配方以 {@code RecipeDefinition} 的形式读出，
  * 未改动的配方文件启动后一字节不变。
  */
-@DisplayName("RecipeConfig loads through the 7.1.0 configuration layer (#32)")
+@DisplayName("RecipeConfig loads through the 7.8.0 configuration layer (#32)")
 @UltiToolsTest(UltiRecipe.class)
 class RecipeConfigFrameworkLoadTest {
 
